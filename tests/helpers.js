@@ -63,34 +63,76 @@ function fakeRoot() {
 
 /**
  * A matchMedia() that reports the OS dark-mode setting.
+ * Call .setDark(bool) on it to simulate the user changing the OS setting: like a
+ * browser, it updates `matches` and fires every "change" listener.
  * @param {boolean} dark - does the fake OS ask for dark mode?
  */
 function fakeMatchMedia(dark) {
-  return (query) => ({
-    matches: query === '(prefers-color-scheme: dark)' && dark,
-    addEventListener() {},
-  });
+  let osDark = dark;
+  const listeners = [];
+  const matchMedia = (query) => {
+    const isDarkQuery = query === '(prefers-color-scheme: dark)';
+    return {
+      get matches() { return isDarkQuery && osDark; },
+      addEventListener: (type, fn) => { if (type === 'change' && isDarkQuery) listeners.push(fn); },
+    };
+  };
+  matchMedia.setDark = (value) => {
+    osDark = value;
+    listeners.forEach((fn) => fn({ matches: value }));
+  };
+  return matchMedia;
+}
+
+/** Minimal stand-in for window: records listeners so a test can fire e.g. "pageshow". */
+function fakeWindow() {
+  const listeners = [];
+  return {
+    addEventListener: (type, fn) => { listeners.push([type, fn]); },
+    dispatch: (type, event = {}) => listeners.filter(([t]) => t === type).forEach(([, fn]) => fn(event)),
+  };
+}
+
+/**
+ * Minimal stand-in for the header #themeToggle button (with its <i class="bi bi-moon">).
+ * .click() runs the "click" listeners like a real click.
+ */
+function fakeThemeButton() {
+  const attrs = new Map([['aria-pressed', 'false']]);
+  const icon = { className: 'bi bi-moon' };
+  const clicks = [];
+  return {
+    icon,
+    getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
+    setAttribute: (name, value) => { attrs.set(name, String(value)); },
+    querySelector: (selector) => (selector === '.bi' ? icon : null),
+    addEventListener: (type, fn) => { if (type === 'click') clicks.push(fn); },
+    click: () => clicks.forEach((fn) => fn({})),
+  };
 }
 
 /**
  * Load browser scripts (e.g. ['js/common.js']) into a fresh sandbox.
  * Pass matchMedia (e.g. fakeMatchMedia(true)) to simulate the OS theme; without it
  * the sandbox has no matchMedia at all, like a browser that can't tell.
+ * Pass elements ({ id: fakeElement }) for document.getElementById() to find; `window`
+ * is a fakeWindow(), reachable as get('window').
  * @returns {(name: string) => any} get(name) returns a top-level function/const,
  *   or the value of any expression, e.g. get("document.documentElement.getAttribute('data-bs-theme')")
  */
-function loadBrowserScripts(files, { localStorage = fakeStorage(), matchMedia } = {}) {
+function loadBrowserScripts(files, { localStorage = fakeStorage(), matchMedia, elements = {} } = {}) {
   const context = vm.createContext({
     console,
     localStorage,
     URLSearchParams, // a browser global that a bare vm context doesn't have
     ...(matchMedia ? { matchMedia } : {}),
+    window: fakeWindow(),
     document: {
       documentElement: fakeRoot(),
       createElement: fakeElement,
       addEventListener() {},
       querySelectorAll: () => [],
-      getElementById: () => null,
+      getElementById: (id) => elements[id] ?? null,
     },
   });
   files.forEach((file) => {
@@ -105,4 +147,6 @@ function normalizeSpaces(str) {
   return str.replace(/[  ]/g, ' ');
 }
 
-module.exports = { ROOT, PAGES, readText, readJSON, loadBrowserScripts, fakeStorage, fakeMatchMedia, normalizeSpaces };
+module.exports = {
+  ROOT, PAGES, readText, readJSON, loadBrowserScripts, fakeStorage, fakeMatchMedia, fakeThemeButton, normalizeSpaces,
+};

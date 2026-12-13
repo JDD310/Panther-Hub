@@ -7,7 +7,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadBrowserScripts, fakeStorage, fakeMatchMedia, normalizeSpaces, readJSON } = require('./helpers');
+const {
+  loadBrowserScripts, fakeStorage, fakeMatchMedia, fakeThemeButton, normalizeSpaces, readJSON,
+} = require('./helpers');
 
 const get = loadBrowserScripts(['js/common.js']);
 const formatCountdown = get('formatCountdown');
@@ -229,4 +231,64 @@ test('toggleTheme flips the theme and saves the choice for the next page', () =>
   const blocked = loadBrowserScripts(['js/common.js'], { localStorage: fakeStorage({ broken: true }) });
   assert.doesNotThrow(() => blocked('toggleTheme')());
   assert.equal(blocked(THEME_ATTR), 'dark');
+});
+
+/**
+ * Load common.js with a header toggle and run initThemeToggle(), as DOMContentLoaded would.
+ * @returns {{ page: Function, button: object, os: Function, theme: () => string, state: () => object }}
+ */
+function themePage({ storage = fakeStorage(), osDark = false } = {}) {
+  const os = fakeMatchMedia(osDark);
+  const button = fakeThemeButton();
+  const page = loadBrowserScripts(['js/common.js'], { localStorage: storage, matchMedia: os, elements: { themeToggle: button } });
+  page('initThemeToggle')();
+  const theme = () => page(THEME_ATTR);
+  // The page's theme plus what the button shows, which should always agree
+  const state = () => ({ theme: theme(), pressed: button.getAttribute('aria-pressed'), icon: button.icon.className });
+  return { page, button, os, theme, state };
+}
+const DARK = { theme: 'dark', pressed: 'true', icon: 'bi bi-sun' };
+const LIGHT = { theme: 'light', pressed: 'false', icon: 'bi bi-moon' };
+
+test('initThemeToggle: the button matches the theme on load, and a click flips both', () => {
+  const { button, state } = themePage({ osDark: true });
+  assert.deepEqual(state(), DARK, 'dark OS, nothing saved: pressed with a sun icon');
+  button.click();
+  assert.deepEqual(state(), LIGHT, 'click: light, not pressed, moon icon');
+});
+
+test('OS theme changes are followed until the user picks a theme, then ignored', () => {
+  const storage = fakeStorage();
+  const { button, os, state } = themePage({ storage });
+  os.setDark(true);
+  assert.deepEqual(state(), DARK, 'no pick yet: the page follows the OS to dark');
+  os.setDark(false);
+  assert.deepEqual(state(), LIGHT, '...and back to light');
+
+  button.click(); // pick dark
+  os.setDark(true);
+  os.setDark(false);
+  assert.deepEqual(state(), DARK, 'after a pick, OS changes leave the page alone');
+  assert.equal(storage.getItem('ph-theme'), '"dark"');
+});
+
+test('pageshow (back/forward cache) picks up a theme chosen on another page', () => {
+  const storage = fakeStorage();
+  const { page, state } = themePage({ storage });
+  assert.deepEqual(state(), LIGHT);
+  storage.setItem('ph-theme', JSON.stringify('dark')); // the user switched on another page
+  page('window').dispatch('pageshow', { persisted: true });
+  assert.deepEqual(state(), DARK, 'restored page shows the saved dark theme, button included');
+});
+
+test('with storage blocked, the pick survives OS changes and pageshow for this page', () => {
+  const { page, button, os, state } = themePage({ storage: fakeStorage({ broken: true }), osDark: true });
+  assert.deepEqual(state(), DARK, 'starts from the OS setting');
+  button.click(); // pick light; it can't be saved
+  assert.deepEqual(state(), LIGHT);
+  os.setDark(false);
+  os.setDark(true);
+  assert.deepEqual(state(), LIGHT, 'an OS change does not undo the pick');
+  page('window').dispatch('pageshow', { persisted: true });
+  assert.deepEqual(state(), LIGHT, 'nor does pageshow');
 });

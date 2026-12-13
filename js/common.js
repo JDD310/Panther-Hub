@@ -215,6 +215,12 @@ function escapeHTML(str) {
 const THEME_KEY = 'ph-theme';
 /** Media query for the OS/browser dark-mode setting. */
 const DARK_QUERY = '(prefers-color-scheme: dark)';
+/**
+ * The theme the user picked on this page, kept in memory as well as in localStorage:
+ * if storage is blocked, an OS theme change or a back/forward restore must not undo the pick.
+ * @type {('dark'|'light'|null)}
+ */
+let pickedTheme = null;
 
 /**
  * Decide which theme to show: a saved choice wins, otherwise follow the OS setting.
@@ -236,11 +242,12 @@ function prefersDarkScheme() {
 }
 
 /**
- * The theme to show right now: the saved choice, else the OS setting.
+ * The theme to show right now: the saved choice (or, when storage can't be read,
+ * the choice made on this page), else the OS setting.
  * @returns {'dark'|'light'}
  */
 function currentTheme() {
-  return resolveTheme(loadJSON(THEME_KEY, null), prefersDarkScheme());
+  return resolveTheme(loadJSON(THEME_KEY, pickedTheme), prefersDarkScheme());
 }
 
 /**
@@ -258,6 +265,7 @@ function applyTheme(theme) {
 function toggleTheme() {
   const next = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
   applyTheme(next);
+  pickedTheme = next;
   saveJSON(THEME_KEY, next);
   return next;
 }
@@ -297,12 +305,12 @@ function initThemeToggle() {
     syncThemeToggle(button);
   });
 
-  /** Re-read the theme (saved choice, else OS) and update the page and button. */
+  /** Re-read the theme (saved or picked choice, else OS) and update the page and button. */
   const refresh = () => {
     applyTheme(currentTheme());
     syncThemeToggle(button);
   };
-  // OS setting changed while the page is open → follow it, unless the user picked a theme here
+  // OS setting changed while the page is open → follow it, unless the user has picked a theme
   if (typeof matchMedia === 'function') {
     matchMedia(DARK_QUERY).addEventListener('change', refresh);
   }

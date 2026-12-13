@@ -316,6 +316,15 @@ body {
   margin: 0;
 }
 
+/* Dark mode only: Bootstrap's unchecked switch (grey border, 25% white knob) is faint on
+   the dark page, so outline it in --ph-muted (7.5:1). The knob is an SVG data URI, which
+   can't read CSS variables, so its fill repeats --ph-muted's dark value (#b5b5b5).
+   Focused and checked states keep Bootstrap's blue. */
+[data-bs-theme="dark"] .form-switch .form-check-input:not(:checked):not(:focus) {
+  border-color: var(--ph-muted);
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23b5b5b5'/%3e%3c/svg%3e");
+}
+
 /* "Clear filters" button in the empty state meets the 44 px touch target */
 .clear-filters-btn {
   min-height: var(--ph-touch);
