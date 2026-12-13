@@ -12,9 +12,9 @@ A three-page Campus Life Super App for LaGrange College students: check the weat
 | --- | --- | --- |
 | **Dashboard** (`index.html`) | Greeting + live clock, Open-Meteo weather with 5-day forecast (loading/error/retry), "Dining right now" with live status, quick links | My saved spots, dark mode |
 | **Dining** (`dining.html`) | Location cards with OPEN/CLOSED badge + countdown, search / meal / open-now filters with result count and Clear filters, favorite stars saved in localStorage (favorites listed first), weekly hours table with location picker | — |
-| **Campus Map** (`map.html`) | Leaflet + OpenStreetMap map, numbered pins, clickable results list, detail panel, Directions link | Search + category filtering, Save spot |
+| **Campus Map** (`map.html`) | Leaflet + OpenStreetMap map, numbered pins, clickable results list, detail panel, Directions link, search + category chips that filter the list and pins together (result count, Clear filters, map zooms to fit the results) | Save spot |
 
-The planned features are already visible on the page: the map search box and category chips have placeholder event listeners (chips toggle their pressed state but don't filter yet), the dark-mode toggle has a placeholder click listener, and the disabled Save spot button is markup only.
+The planned features are already visible on the page: the dark-mode toggle has a placeholder click listener, and the disabled Save spot button is markup only.
 
 ## Tech
 
@@ -33,7 +33,7 @@ css/styles.css      theme variables, components, responsive rules
 js/common.js        shared fetch, localStorage, and dining hours logic
 js/dashboard.js     clock, weather API, dining-now
 js/dining.js        dining cards, countdowns, filters, weekly hours table
-js/map.js           Leaflet map, markers, list, detail panel
+js/map.js           Leaflet map, markers, list, detail panel, search + category filters
 data/dining.json    dining hours (placeholder — verify before submitting)
 data/locations.json map places (placeholder — verify before submitting)
 docs/wireframes/    wireframe PDF
@@ -63,10 +63,10 @@ node --test "tests/*.test.js"           # unit, data, and page checks (under a s
 node --test "tests/browser/*.test.js"   # loads each page in headless Chrome
 ```
 
-- **Unit tests** (`tests/common.test.js`) cover the shared helpers in `js/common.js`: countdown text, 12-hour times, open/closed status (including overnight blocks and both daylight-saving changes, with the time zone pinned to America/New_York), and localStorage fallbacks.
+- **Unit tests** (`tests/common.test.js`) cover the shared helpers in `js/common.js`: countdown text, 12-hour times, open/closed status (including overnight blocks and both daylight-saving changes, with the time zone pinned to America/New_York), and localStorage fallbacks. `tests/map.test.js` covers the Campus Map's filter logic (which places a search + category shows) and its chip markup.
 - **Data checks** (`tests/data.test.js`) make sure `data/*.json` has valid times, unique ids, and map coordinates near campus.
 - **Page checks** (`tests/pages.test.js`) catch broken links, missing ids that the scripts look up, unlabeled controls, and unpinned CDN versions.
-- **Smoke test** (`tests/browser/smoke.test.js`) opens all three pages in headless Chrome and fails on any JavaScript error or missing file. On the Dining page it also types in the search box and uses the meal filter, "Open now only", and Clear filters. It needs Chrome installed (set `CHROME_PATH` if it isn't found) and an internet connection for the CDN files; if a CDN file fails to load, the page is reloaded up to twice before the test fails.
+- **Smoke test** (`tests/browser/smoke.test.js`) opens all three pages in headless Chrome and fails on any JavaScript error or missing file. On the Dining page it also types in the search box and uses the meal filter, "Open now only", and Clear filters. On the Campus Map it checks that every category chip with several searches shows the same places in the list and on the map, tries Clear filters and the detail panel, and makes quick back-to-back filter changes to check that the map still zooms to fit the listed pins. It needs Chrome installed (set `CHROME_PATH` if it isn't found) and an internet connection for the CDN files; if a CDN file fails to load, the page is reloaded up to twice before the test fails.
 
 To run the fast tests on your staged changes before every commit, turn on the pre-commit hook once:
 

@@ -3,14 +3,27 @@
      ③ Leaflet map with OpenStreetMap tiles + numbered markers (API #2)
      ② Results list of <button>s, kept in sync with the pins
      ④ Detail panel + Directions link for the selected place
-     ① Search box + category chips: placeholder listeners (FINAL 04)
+     ① Search box + category chips: filter the list AND the pins in applyFilters()
    Requires Leaflet (global L) and common.js to be loaded first.
    ===================================================================== */
 
 let map;                     // the Leaflet map instance
-let places = [];             // entries from data/locations.json
+let markerLayer;             // layer group holding only the pins that pass the filters
+let places = null;           // entries from data/locations.json; null until loaded (or if loading failed)
 const markers = {};          // place id → Leaflet marker, so the list can open the right pin
 let selectedId = null;
+let detailDefaults = null;   // the detail panel's starting text, so clearDetail() can put it back
+let pendingFit = null;       // places the next fit should show; the latest request wins
+let fitFrame = 0;            // requestAnimationFrame id of a scheduled runPendingFit(), 0 if none
+
+/**
+ * The number shown on a place's pin and list button. Based on its position in
+ * locations.json (not in the filtered list), so pin "7" and result "7" always match.
+ * @param {string} id
+ */
+function pinNumber(id) {
+  return places.findIndex((p) => p.id === id) + 1;
+}
 
 /* ---------- ③ Leaflet map ---------- */
 
@@ -40,9 +53,33 @@ function initMap(center) {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
+  // Pins live in this group so applyFilters() can add/remove them without touching the tiles
+  markerLayer = L.layerGroup().addTo(map);
+
+  // Leaflet drops any new view asked for during a zoom animation (~250 ms), so a
+  // fit requested meanwhile waits in pendingFit (see runPendingFit) and is
+  // scheduled again when the zoom ends.
+  map.on('zoomend', () => {
+    if (pendingFit) scheduleFit();
+  });
 }
 
-/** Add one marker per place; clicking a marker selects that place. */
+/**
+ * Is a Leaflet zoom animation running? Leaflet puts .leaflet-zoom-anim on the
+ * map pane before it fires zoomanim and removes it before zoomend, even when it
+ * ends the zoom at once inside its own zoomanim handler (a zoom to the view it
+ * already had). A flag set on zoomanim would be set after that zoomend and stay
+ * stuck, so ask the pane instead. flyTo moves frame by frame without this class,
+ * so it never holds a fit back; a fit during a flyTo simply stops it.
+ */
+function zoomAnimating() {
+  return map.getPane('mapPane').classList.contains('leaflet-zoom-anim');
+}
+
+/**
+ * Create one marker per place; clicking a marker selects that place.
+ * Markers aren't shown yet: applyFilters() adds the ones that match to markerLayer.
+ */
 function addMarkers() {
   places.forEach((place, i) => {
     const marker = L.marker([place.lat, place.lng], {
@@ -50,29 +87,73 @@ function addMarkers() {
       title: place.name,      // tooltip + accessible name for the marker
       alt: place.name,
     })
-      .addTo(map)
       .bindPopup(`<strong>${escapeHTML(place.name)}</strong><br>${escapeHTML(place.category)}`);
 
     // click event on a pin → same selection flow as clicking the list
     marker.on('click', () => selectPlace(place.id, { fromMap: true }));
     markers[place.id] = marker;
   });
+}
 
-  // Zoom so every pin is visible
-  const bounds = L.latLngBounds(places.map((p) => [p.lat, p.lng]));
-  map.fitBounds(bounds, { padding: [40, 40] });
+/**
+ * Zoom so every given place's pin is in view. maxZoom stops a single result from
+ * zooming all the way in; an empty list leaves the view where it is (and drops
+ * any fit still waiting to run). Replaces any earlier fit that hasn't run yet.
+ * @param {object[]} list
+ */
+function fitToPlaces(list) {
+  pendingFit = null;
+  if (list.length === 0) return;
+  pendingFit = list;
+  scheduleFit();
+}
+
+/**
+ * Run the pending fit on the next animation frame. Waiting a frame matters:
+ * Leaflet starts a zoom animation one frame after fitBounds(), so a second fit
+ * in that gap would be dropped even though no zoom looks to be running yet. A
+ * frame requested after fitBounds() runs after Leaflet's, by which time
+ * zoomAnimating() is accurate. Several requests in one frame collapse into one fit.
+ */
+function scheduleFit() {
+  if (!fitFrame) fitFrame = requestAnimationFrame(runPendingFit);
+}
+
+/** Fit the map to pendingFit, unless a zoom is running (zoomend will schedule it again). */
+function runPendingFit() {
+  fitFrame = 0;
+  if (!pendingFit || zoomAnimating()) return;
+  const bounds = L.latLngBounds(pendingFit.map((p) => [p.lat, p.lng]));
+  pendingFit = null;
+  map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
 }
 
 /* ---------- ② Results list ---------- */
 
-/** Render the list of places as buttons (Tab + Enter reachable). */
-function renderList() {
-  document.getElementById('resultCount').textContent = places.length;
-  document.getElementById('placeList').innerHTML = places
-    .map((place, i) => `
+/**
+ * Render the given places as buttons (Tab + Enter reachable), or the empty
+ * state with a Clear filters button when none match.
+ * @param {object[]} list - the (already filtered) places to show
+ */
+function renderList(list) {
+  const container = document.getElementById('placeList');
+  if (list.length === 0) {
+    container.innerHTML = `
       <li>
-        <button type="button" class="place-btn" data-id="${escapeHTML(place.id)}">
-          <span class="place-num" aria-hidden="true">${i + 1}</span>
+        <div class="saved-empty d-flex flex-wrap align-items-center gap-3">
+          <span>No places match your search and category.</span>
+          <button type="button" class="btn btn-outline-dark clear-filters-btn" id="clearFilters">
+            <i class="bi bi-x-circle" aria-hidden="true"></i> Clear filters
+          </button>
+        </div>
+      </li>`;
+    return;
+  }
+  container.innerHTML = list
+    .map((place) => `
+      <li>
+        <button type="button" class="place-btn" data-id="${escapeHTML(place.id)}"${place.id === selectedId ? ' aria-current="true"' : ''}>
+          <span class="place-num" aria-hidden="true">${pinNumber(place.id)}</span>
           <span>
             <span class="d-block fw-semibold">${escapeHTML(place.name)}</span>
             <span class="d-block small text-body-secondary">${escapeHTML(place.category)}</span>
@@ -105,14 +186,18 @@ function selectPlace(id, options = {}) {
 
   // Un-highlight the previous pin, highlight the new one
   if (selectedId && markers[selectedId]) {
-    const prevIndex = places.findIndex((p) => p.id === selectedId);
-    markers[selectedId].setIcon(pinIcon(prevIndex + 1, false));
+    markers[selectedId].setIcon(pinIcon(pinNumber(selectedId), false));
   }
   markers[id].setIcon(pinIcon(index + 1, true));
   selectedId = id;
 
-  // Move the map (a pin click already has the map in view, so just open the popup)
+  // Move the map (a pin click already has the map in view, so just open the popup).
+  // A filter fit still waiting must not undo the flyTo, so drop it. A pin click
+  // doesn't move the map, so it keeps the fit. (A newer filter change that alters
+  // the visible set still refits: fitBounds stops a running flyTo, and the latest
+  // action wins.)
   if (!options.fromMap) {
+    pendingFit = null;
     map.flyTo([place.lat, place.lng], 17, { duration: 0.6 });
   }
   markers[id].openPopup();
@@ -145,23 +230,152 @@ function renderDetail(place) {
   document.getElementById('saveSpot').title = 'Saving spots is coming in the next release';
 }
 
-/* ---------- ① Search + chips (placeholder) ---------- */
+/**
+ * Deselect the current place and put the detail panel back to its
+ * "Select a place" state (used when the filters hide the selected place).
+ */
+function clearDetail() {
+  if (selectedId && markers[selectedId]) {
+    markers[selectedId].setIcon(pinIcon(pinNumber(selectedId), false));
+  }
+  selectedId = null;
+
+  document.getElementById('detailName').textContent = detailDefaults.name;
+  document.getElementById('detailMeta').textContent = detailDefaults.meta;
+  document.getElementById('detailDesc').textContent = '';
+
+  const directions = document.getElementById('directions');
+  directions.href = '#';
+  directions.classList.add('disabled');
+  directions.setAttribute('aria-disabled', 'true');
+
+  document.getElementById('saveSpot').removeAttribute('title');
+}
+
+/* ---------- ① Search + category chips ---------- */
+
+// Ids of the places on screen (list and pins), joined; null until the first render
+let renderedKey = null;
 
 /**
- * Chips already toggle their pressed state on click so the UI responds;
- * filtering the list and pins is FINAL 04 (PH-21).
+ * Does a place match the search text? Checks everything the page shows about
+ * it: name, category, area, and description, e.g. "quad" finds the Main Quad
+ * and buildings on the Central quad, "coffee" finds Starbucks.
+ * @param {object} place
+ * @param {string} query - already trimmed + lowercased
  */
-function initFilterPlaceholders() {
-  const chips = document.getElementById('categoryChips');
-  chips.addEventListener('click', (event) => {
+function matchesSearch(place, query) {
+  if (!query) return true;
+  const haystack = `${place.name} ${place.category} ${place.area} ${place.description}`.toLowerCase();
+  return haystack.includes(query);
+}
+
+/**
+ * The places that match both the search text and the category, in
+ * locations.json order. Pure (no DOM), so the list and the pins share one answer.
+ * @param {object[]} list - all places
+ * @param {string} query - raw search box text
+ * @param {string} category - a place category, or 'All'
+ * @returns {object[]}
+ */
+function filterPlaces(list, query, category) {
+  const q = query.trim().toLowerCase();
+  return list.filter((place) =>
+    (category === 'All' || place.category === category) && matchesSearch(place, q));
+}
+
+/** The category of the pressed chip ('All' if somehow none is pressed). */
+function selectedCategory() {
+  const pressed = document.querySelector('#categoryChips .chip[aria-pressed="true"]');
+  return pressed ? pressed.dataset.category : 'All';
+}
+
+/**
+ * Press exactly one chip (the one for `category`) and release the rest.
+ * @param {string} category
+ */
+function setCategory(category) {
+  document.querySelectorAll('#categoryChips .chip').forEach((chip) => {
+    chip.setAttribute('aria-pressed', String(chip.dataset.category === category));
+  });
+}
+
+/**
+ * Write the result count to #filterNote, but only when the text changes:
+ * reassigning identical text can make screen readers repeat it.
+ * @param {string} message
+ */
+function setFilterNote(message) {
+  const note = document.getElementById('filterNote');
+  if (note.textContent !== message) note.textContent = message;
+}
+
+/**
+ * Read the search box and the pressed chip, filter the full `places` list,
+ * and show exactly that set in BOTH the results list and the map pins.
+ * When the set changes: clear the detail panel if its place was filtered
+ * out, and zoom the map to fit the pins that are left.
+ * @param {{announce?: boolean}} [options] announce=false skips the live-region update (first load)
+ */
+function applyFilters({ announce = true } = {}) {
+  if (places === null || !markerLayer) return; // data or map not ready (or failed)
+
+  const query = document.getElementById('placeSearch').value;
+  const matches = filterPlaces(places, query, selectedCategory());
+  const visible = new Set(matches.map((p) => p.id));
+  const key = matches.map((p) => p.id).join('|');
+
+  // Typing that doesn't change the set (e.g. "lib" → "libr") skips the re-render and the re-zoom
+  if (key !== renderedKey) {
+    if (selectedId && !visible.has(selectedId)) clearDetail();
+    // Removing a marker also closes its popup
+    places.forEach((place) => {
+      if (visible.has(place.id)) markerLayer.addLayer(markers[place.id]);
+      else markerLayer.removeLayer(markers[place.id]);
+    });
+    renderList(matches);
+    fitToPlaces(matches);
+    renderedKey = key;
+  }
+
+  document.getElementById('resultCount').textContent = matches.length;
+
+  // #filterNote is the only live region for the count ("Results (n)" is not live),
+  // so each change is announced once
+  if (announce) {
+    const total = places.length;
+    setFilterNote(matches.length === total
+      ? `Showing all ${total} places.`
+      : `Showing ${matches.length} of ${total} places.`);
+  }
+}
+
+/** Reset the search and category, show every place again, and put focus back on the search box. */
+function clearFilters() {
+  const search = document.getElementById('placeSearch');
+  // Focus Search first: the Clear button is about to be removed with the empty state
+  search.focus();
+  search.value = '';
+  setCategory('All');
+  applyFilters();
+}
+
+/** Wire the search box, chips, and Clear button; every change funnels through applyFilters(). */
+function initFilters() {
+  // input fires on every keystroke (and when the search "x" clears the box)
+  document.getElementById('placeSearch').addEventListener('input', () => applyFilters());
+
+  // One listener for all chips; click also fires for Enter/Space on a focused <button>
+  document.getElementById('categoryChips').addEventListener('click', (event) => {
     const chip = event.target.closest('.chip');
     if (!chip) return;
-    chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
-    // TODO (PH-21): filter places by chip.dataset.category and hide non-matching pins
+    setCategory(chip.dataset.category);
+    applyFilters();
   });
 
-  document.getElementById('placeSearch').addEventListener('input', () => {
-    // TODO (PH-21): filter places by name/description as the user types
+  // The Clear button is re-created with each empty state, so listen on the list instead
+  document.getElementById('placeList').addEventListener('click', (event) => {
+    if (event.target.closest('#clearFilters')) clearFilters();
   });
 }
 
@@ -169,13 +383,17 @@ function initFilterPlaceholders() {
 
 /** Load locations.json, then build the map, pins, and list. */
 async function initCampusMap() {
-  initFilterPlaceholders();
+  detailDefaults = {
+    name: document.getElementById('detailName').textContent,
+    meta: document.getElementById('detailMeta').textContent,
+  };
+  initFilters();
   try {
     const data = await fetchJSON('data/locations.json');
     places = data.places;
     initMap(data.center);
     addMarkers();
-    renderList();
+    applyFilters({ announce: false }); // first render honors a search the browser restored
     initListClicks();
   } catch (err) {
     console.error('Could not load the campus map:', err);
