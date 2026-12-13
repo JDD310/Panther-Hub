@@ -60,6 +60,7 @@ function loadBrowserScripts(files, { localStorage = fakeStorage() } = {}) {
   const context = vm.createContext({
     console,
     localStorage,
+    URLSearchParams, // a browser global that a bare vm context doesn't have
     document: {
       createElement: fakeElement,
       addEventListener() {},

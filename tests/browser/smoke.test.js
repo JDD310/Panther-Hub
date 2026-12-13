@@ -4,7 +4,8 @@
    then exercises the dining filters (search, meal, open now, Clear) and
    the map filters (search + category chips on the list and pins, Clear,
    and quick back-to-back changes keeping every listed pin in view and
-   the map still fitting later filters).
+   the map still fitting later filters), Save spot, and the Dashboard's
+   "My saved spots" card linking back to map.html?spot=<id>.
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
@@ -598,6 +599,37 @@ const SAVE_STATE = `(() => {
   };
 })()`;
 
+/* ---------- Dashboard saved-spots helpers ---------- */
+
+// The "My saved spots" card: its links (href, name, category), or the empty-state text (null when listing)
+const SAVED_CARD = `(() => {
+  const links = [...document.querySelectorAll('#savedSpots a.saved-spot')].map((a) => {
+    const [name, category] = a.querySelectorAll('span > span');
+    return { href: a.getAttribute('href'), name: name.textContent, category: category.textContent };
+  });
+  const empty = document.querySelector('#savedSpots .saved-empty');
+  return { links, text: empty ? empty.textContent : null };
+})()`;
+const SAVED_EMPTY_TEXT = 'No saved spots yet — star a place on the Campus Map.';
+
+/**
+ * Navigate the tab with `script` (e.g. "history.back()") and wait until it shows `file`
+ * and has finished loading. The navigation starts after evaluate() returns, and checks
+ * that land while the old page is going away are retried.
+ */
+async function navigate(page, script, file) {
+  await page.evaluate(`setTimeout(() => { ${script}; }, 0)`);
+  const reached = `location.pathname.endsWith(${JSON.stringify(`/${file}`)}) && document.readyState === 'complete'`;
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  for (;;) {
+    try {
+      if (await page.evaluate(reached)) return;
+    } catch { /* the old page's context was destroyed mid-check */ }
+    if (Date.now() >= deadline) return assert.fail(`the tab never finished loading ${file}`);
+    await wait(POLL_INTERVAL_MS);
+  }
+}
+
 /** OpenStreetMap directions to a place's coordinates, built here independently of map.js. */
 const osmDirections = (p) => `https://www.openstreetmap.org/directions?to=${p.lat}%2C${p.lng}`;
 
@@ -627,11 +659,14 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
     /** Run one page's checks as a subtest (with CDN retries, see checkPage). */
     const checkSubtest = (name, file, checks) => t.test(name, (st) => checkPage(st, cdp, origin, file, checks));
 
-    await checkSubtest('index.html: clock, dining-now list', 'index.html', async (page) => {
+    await checkSubtest('index.html: clock, dining-now list, saved spots empty state', 'index.html', async (page) => {
       const clock = await page.waitFor("document.getElementById('clock').textContent", (v) => v !== '--:--:--');
       assert.notEqual(clock, '--:--:--', 'the clock should be ticking');
       await expectEventually(page, "document.querySelectorAll('#diningNow li').length", dining.locations.length,
         'one "Dining right now" row per location');
+      // The Chrome profile is new for each run, so nothing is saved yet
+      await expectEventually(page, SAVED_CARD, { links: [], text: SAVED_EMPTY_TEXT },
+        '"My saved spots" shows the empty state when nothing is saved');
     });
 
     await checkSubtest('dining.html: one card per location, weekly table filled', 'dining.html', async (page) => {
@@ -925,6 +960,51 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       assert.deepEqual(await page.evaluate(SAVE_STATE),
         { disabled: false, pressed: 'false', text: 'Save spot', stored: [], href: osmDirections(spot), newTab: true },
         'clicking again un-saves it and removes the id');
+    });
+
+    // Done when (PH-23): a spot saved on the map shows on the Dashboard, and its link opens
+    // the map on that spot. An id that is no longer in locations.json is left out.
+    await checkSubtest('map.html: save a spot for the Dashboard', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      await clickPlace(page, other.id);
+      await page.evaluate("document.getElementById('saveSpot').click()");
+      assert.deepEqual((await page.evaluate(SAVE_STATE)).stored, [other.id], `${other.name} is saved`);
+      // A place that was saved once but has since been removed from locations.json
+      await page.evaluate(`localStorage.setItem('ph-saved-spots', JSON.stringify([${JSON.stringify(other.id)}, 'no-such-place']))`);
+    });
+
+    await checkSubtest('index.html: "My saved spots" lists the saved place, linking to the map', 'index.html', async (page) => {
+      await expectEventually(page, SAVED_CARD,
+        { links: [{ href: `map.html?spot=${other.id}`, name: other.name, category: other.category }], text: null },
+        `${other.name} is listed with its category and a map link; the unknown id is ignored`);
+    });
+
+    await checkSubtest('map.html?spot=: opens the map with that place selected', `map.html?spot=${other.id}`, async (page) => {
+      await expectEventually(page, `(${DETAIL_STATE}).name`, other.name, `${other.name} fills the detail panel`);
+      assert.deepEqual(await page.evaluate(DETAIL_STATE),
+        { name: other.name, directionsDisabled: false, currentListIds: [other.id], activePins: 1 },
+        'its list item and pin are highlighted');
+      assert.equal((await page.evaluate(SAVE_STATE)).pressed, 'true', 'Save spot shows it is saved');
+      await waitForMapToSettle(page);
+      const metersOff = await page.evaluate(`map.getCenter().distanceTo([${other.lat}, ${other.lng}])`);
+      assert.ok(metersOff < 1, `the map is centered on ${other.name} (${Math.round(metersOff)} m away)`);
+    });
+
+    // Back can restore the Dashboard from the back/forward cache without reloading it,
+    // so the card must refresh on "pageshow", not only on DOMContentLoaded
+    await checkSubtest('index.html: "My saved spots" is up to date after Back from the map', 'index.html', async (page) => {
+      await expectEventually(page, `${SAVED_CARD}.links.length`, 1, `${other.name} is listed`);
+      await page.evaluate('window.notReloaded = true'); // survives only a bfcache restore
+      await navigate(page, "location.href = 'map.html'", 'map.html');
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      await clickPlace(page, other.id);
+      await page.evaluate("document.getElementById('saveSpot').click()"); // un-save it
+      await navigate(page, 'history.back()', 'index.html');
+      if (!(await page.evaluate('window.notReloaded === true'))) {
+        t.diagnostic('Back reloaded the Dashboard instead of restoring it from the bfcache');
+      }
+      await expectEventually(page, SAVED_CARD, { links: [], text: SAVED_EMPTY_TEXT },
+        `after un-saving ${other.name} on the map, Back shows the empty state`);
     });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.

@@ -241,6 +241,27 @@ body {
   background: var(--ph-surface-alt);
 }
 
+/* One link per saved spot in the "My saved spots" card; opens the map on that place */
+.saved-spot {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--ph-touch);
+  padding: 0.75rem;
+  border: 1px solid var(--ph-border-soft);
+  border-radius: var(--ph-radius-sm);
+  color: var(--ph-text);
+  text-decoration: none;
+}
+.saved-spot:hover,
+.saved-spot:focus-visible {
+  background: var(--ph-surface-alt);
+}
+.saved-spot .bi {
+  flex-shrink: 0;
+  color: var(--ph-fav);
+}
+
 .saved-empty {
   padding: 0.75rem;
   background: var(--ph-surface-alt);

@@ -4,6 +4,7 @@
      ② Results list of <button>s, kept in sync with the pins
      ④ Detail panel for the selected place: Save spot (localStorage) + Directions link
      ① Search box + category chips: filter the list AND the pins in applyFilters()
+     map.html?spot=<id> (the Dashboard's saved-spot links) opens with that place selected
    Requires Leaflet (global L) and common.js to be loaded first.
    ===================================================================== */
 
@@ -455,6 +456,36 @@ function initFilters() {
   });
 }
 
+/* ---------- ④ Open on a place from the Dashboard (map.html?spot=<id>) ---------- */
+
+/**
+ * The place id in a ?spot= query string, if that place exists. An unknown or
+ * missing id gives null, so an old link just opens the map as usual.
+ * @param {string} search - e.g. location.search, "?spot=library"
+ * @param {object[]} list - all places
+ * @returns {string|null}
+ */
+function spotFromQuery(search, list) {
+  const id = new URLSearchParams(search).get('spot');
+  return list.some((p) => p.id === id) ? id : null;
+}
+
+/**
+ * Select the place named in the URL. If a search the browser restored (Back/Forward)
+ * hides it, reset the filters first so its list item and pin are there to highlight.
+ */
+function selectSpotFromURL() {
+  const id = spotFromQuery(window.location.search, places);
+  if (id === null) return;
+  const query = document.getElementById('placeSearch').value;
+  if (!filterPlaces(places, query, selectedCategory()).some((p) => p.id === id)) {
+    document.getElementById('placeSearch').value = '';
+    setCategory('All');
+    applyFilters({ announce: false });
+  }
+  selectPlace(id); // flies to it, opens its popup, and fills the detail panel
+}
+
 /* ---------- Start ---------- */
 
 /** Load saved spots and locations.json, then build the map, pins, and list. */
@@ -472,6 +503,7 @@ async function initCampusMap() {
     addMarkers();
     applyFilters({ announce: false }); // first render honors a search the browser restored
     initListClicks();
+    selectSpotFromURL(); // after the first render, so it replaces the initial fit with a flyTo
   } catch (err) {
     console.error('Could not load the campus map:', err);
     document.getElementById('map').innerHTML =

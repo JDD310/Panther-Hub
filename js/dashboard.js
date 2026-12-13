@@ -3,7 +3,7 @@
      ① Greeting + live clock          (setInterval, every second)
      ② Weather card + 5-day forecast  (Open-Meteo API, fetch + async/await)
      ③ Dining right now               (data/dining.json + common.js hours logic)
-     ④ My saved spots                 (localStorage — a count until FINAL 06 / PH-23)
+     ④ My saved spots                 (localStorage ids + data/locations.json, links to map.html?spot=)
    Requires common.js to be loaded first.
    ===================================================================== */
 
@@ -201,26 +201,84 @@ async function loadDiningNow() {
 
 /* ---------- ④ My saved spots ---------- */
 
+// Same localStorage key the map's Save spot button writes (map.js → SAVED_SPOTS_KEY)
+const SAVED_SPOTS_KEY = 'ph-saved-spots';
+const SAVED_EMPTY = 'No saved spots yet — star a place on the Campus Map.';
+
 /**
- * The one line the saved-spots card shows for now. The map saves place ids under
- * 'ph-saved-spots'; anything that isn't an array of string ids (hand-edited,
- * corrupt, or blocked storage) counts as nothing saved, so bad data can't break the page.
- * STOPGAP: only a count. Listing names from locations.json with links back to
- * the map is FINAL 06 (PH-23).
+ * The saved place ids, in the order they were saved, each once. Anything that
+ * isn't an array of string ids (hand-edited, corrupt, or blocked storage)
+ * counts as nothing saved, so bad data can't break the page.
  * @param {any} saved - the parsed localStorage value
- * @returns {string}
+ * @returns {string[]}
  */
-function savedSpotsMessage(saved) {
-  const ids = Array.isArray(saved) ? new Set(saved.filter((id) => typeof id === 'string')) : new Set();
-  return ids.size === 0
-    ? 'No saved spots yet — star a place on the Campus Map.'
-    : `Saved spots: ${ids.size}. Open the map to see them.`;
+function savedSpotIds(saved) {
+  if (!Array.isArray(saved)) return [];
+  return [...new Set(saved.filter((id) => typeof id === 'string'))];
 }
 
-/** Show the saved-spots line from localStorage (the "Open map →" button sits below it). */
-function renderSavedSpots() {
-  const message = savedSpotsMessage(loadJSON('ph-saved-spots', []));
-  document.getElementById('savedSpots').innerHTML = `<li class="saved-empty">${escapeHTML(message)}</li>`;
+/**
+ * Look up each saved id in locations.json. Ids that no longer exist there
+ * (a place renamed or removed) are skipped instead of showing a blank row.
+ * @param {string[]} ids - from savedSpotIds()
+ * @param {object[]} places - data/locations.json "places"
+ * @returns {object[]} the matching places, in saved order
+ */
+function savedSpotPlaces(ids, places) {
+  return ids.map((id) => places.find((p) => p.id === id)).filter(Boolean);
+}
+
+/**
+ * Link that opens the Campus Map with this place selected (map.js reads ?spot=).
+ * @param {string} id
+ * @returns {string}
+ */
+function spotURL(id) {
+  return `map.html?spot=${encodeURIComponent(id)}`;
+}
+
+/**
+ * Fill the card: one link per saved place, or the empty state.
+ * @param {object[]} list - from savedSpotPlaces()
+ */
+function renderSavedSpots(list) {
+  const container = document.getElementById('savedSpots');
+  if (list.length === 0) {
+    container.innerHTML = `<li class="saved-empty">${escapeHTML(SAVED_EMPTY)}</li>`;
+    return;
+  }
+  container.innerHTML = list
+    .map((place) => `
+      <li>
+        <a class="saved-spot" href="${escapeHTML(spotURL(place.id))}">
+          <i class="bi bi-star-fill" aria-hidden="true"></i>
+          <span>
+            <span class="d-block fw-semibold">${escapeHTML(place.name)}</span>
+            <span class="d-block small text-body-secondary">${escapeHTML(place.category)}</span>
+          </span>
+        </a>
+      </li>`)
+    .join('');
+}
+
+/**
+ * Read the saved ids, then look up their names and categories in locations.json.
+ * With nothing saved there is nothing to look up, so the empty state shows straight away.
+ */
+async function loadSavedSpots() {
+  const ids = savedSpotIds(loadJSON(SAVED_SPOTS_KEY, []));
+  if (ids.length === 0) {
+    renderSavedSpots([]);
+    return;
+  }
+  try {
+    const data = await fetchJSON('data/locations.json');
+    renderSavedSpots(savedSpotPlaces(ids, data.places));
+  } catch (err) {
+    console.error('Could not load saved spots:', err);
+    document.getElementById('savedSpots').innerHTML =
+      '<li class="text-body-secondary">Saved spots are unavailable right now.</li>';
+  }
 }
 
 /* ---------- Start everything once the page is ready ---------- */
@@ -228,5 +286,11 @@ document.addEventListener('DOMContentLoaded', () => {
   startClock();
   loadWeather();
   loadDiningNow();
-  renderSavedSpots();
+  loadSavedSpots();
+
+  // Back/Forward can restore this page from memory (bfcache) without reloading it,
+  // so DOMContentLoaded doesn't fire again: re-read the spots saved on the map meanwhile
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) loadSavedSpots();
+  });
 });

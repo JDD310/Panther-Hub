@@ -10,11 +10,11 @@ A three-page Campus Life Super App for LaGrange College students: check the weat
 
 | Page | Working now | Coming in the Final release |
 | --- | --- | --- |
-| **Dashboard** (`index.html`) | Greeting + live clock, Open-Meteo weather with 5-day forecast (loading/error/retry), "Dining right now" with live status, quick links | My saved spots, dark mode |
+| **Dashboard** (`index.html`) | Greeting + live clock, Open-Meteo weather with 5-day forecast (loading/error/retry), "Dining right now" with live status, "My saved spots" (places saved on the map, each opening the map on that place), quick links | Dark mode |
 | **Dining** (`dining.html`) | Location cards with OPEN/CLOSED badge + countdown, search / meal / open-now filters with result count and Clear filters, favorite stars saved in localStorage (favorites listed first), weekly hours table with location picker | — |
-| **Campus Map** (`map.html`) | Leaflet + OpenStreetMap map, numbered pins, clickable results list, detail panel with Save spot (saved in localStorage) and Directions link, search + category chips that filter the list and pins together (result count, Clear filters, map zooms to fit the results) | — |
+| **Campus Map** (`map.html`) | Leaflet + OpenStreetMap map, numbered pins, clickable results list, detail panel with Save spot (saved in localStorage) and Directions link, `map.html?spot=<id>` opens with that place selected, search + category chips that filter the list and pins together (result count, Clear filters, map zooms to fit the results) | — |
 
-The planned features are already visible on the page: the dark-mode toggle has a placeholder click listener, and the Dashboard's "My saved spots" card shows only how many spots are saved until the full list arrives (PH-23).
+The planned features are already visible on the page: the dark-mode toggle has a placeholder click listener.
 
 ## Tech
 
@@ -31,7 +31,7 @@ dining.html         Dining
 map.html            Campus Map
 css/styles.css      theme variables, components, responsive rules
 js/common.js        shared fetch, localStorage, and dining hours logic
-js/dashboard.js     clock, weather API, dining-now
+js/dashboard.js     clock, weather API, dining-now, saved spots
 js/dining.js        dining cards, countdowns, filters, weekly hours table
 js/map.js           Leaflet map, markers, list, detail panel, search + category filters
 data/dining.json    dining hours (placeholder — verify before submitting)
