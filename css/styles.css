@@ -364,11 +364,11 @@ body {
 .card-photo,
 .detail-photo {
   background: var(--ph-surface-alt);
-  border-radius: var(--ph-radius-sm);
-  overflow: hidden;
 }
 .card-photo {
   height: 140px;
+  border-radius: var(--ph-radius-sm);
+  overflow: hidden;
 }
 .card-photo img {
   display: block;
@@ -475,20 +475,26 @@ body {
   font-weight: 800;
 }
 
-/* Photo of the selected place in the detail panel (frame styles shared with .card-photo);
-   map.js hides it for places without a photo. It sits beside the text at every width
-   (a narrower thumbnail on phones, section 7), so the text never drops below it.
-   Shown whole, never cropped: its height follows the photo's own shape (the img's
-   width/height attributes reserve that space before it loads). Some photos' licenses
-   (e.g. the library's, CC BY-NC-ND) don't allow cropping. */
+/* Photo of the selected place in the detail panel (background shared with .card-photo);
+   map.js hides it for places without a photo. It sits beside the text at every width, so
+   the text never drops below it, and it is a fixed height no taller than that text (128px;
+   96px on phones, section 7), so a place with a photo makes the panel no taller except for
+   its credit line. That keeps the page from jumping when switching between places with and
+   without a photo.
+   Shown whole, never cropped, and with square corners (no border-radius, which would trim
+   them): the width follows the photo's own shape (the img's width/height attributes give
+   it before the photo loads), and a very wide photo is scaled down inside its frame
+   (object-fit: contain), not cut. Some photos' licenses (e.g. the library's, CC BY-NC-ND)
+   don't allow cropping. */
 .detail-photo {
-  width: 180px;
   flex-shrink: 0;
 }
 .detail-photo img {
   display: block;
-  width: 100%;
-  height: auto;
+  width: auto;
+  height: 128px;
+  max-width: 240px;
+  object-fit: contain;
 }
 
 /* The text column takes the rest of the row; min-width: 0 lets long words wrap
@@ -496,6 +502,12 @@ body {
 .detail-text {
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* Photo credit under the photo row (map.js). Its links take the muted text color
+   (7:1 or better in both themes) and keep the underline that marks them as links. */
+.photo-credit a {
+  color: inherit;
 }
 
 /* Save spot star (inline SVG): sits on the text baseline like a Bootstrap Icons <i>.
@@ -561,11 +573,12 @@ body {
   .hub-map {
     height: 300px;
   }
-  /* A thumbnail beside the text: shorter than the text column, so selecting a place with a
-     photo makes the panel (and the results list below it) move by at most the line or two
-     the narrower text rewraps into, not by the photo's full height */
-  .detail-photo {
-    width: 80px;
+  /* A smaller thumbnail beside the narrower text. The panel still changes height between
+     places (the credit line, the narrower text rewrapping, longer descriptions); map.js
+     keeps a tapped list button in place when it does (keepListButtonInPlace) */
+  .detail-photo img {
+    height: 96px;
+    max-width: 128px;
   }
   .hero-card {
     flex-direction: column;

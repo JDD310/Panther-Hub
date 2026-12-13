@@ -198,11 +198,33 @@ function scrollListToSelected() {
   }
 }
 
+/**
+ * Keep a clicked list button where it was on screen. Below the lg breakpoint the detail
+ * panel sits above the list, and its height changes with the place (a photo and its credit,
+ * or a longer description), which would move the list under the user's finger. Browsers
+ * with scroll anchoring often correct this already, in which case the button hasn't moved
+ * and nothing happens; Safari has no scroll anchoring. On desktop the list is beside the
+ * map and scrolls in its own box, so it isn't touched (scrollListToSelected handles it).
+ * @param {HTMLElement} button
+ * @param {number} topBefore - the button's viewport top before the panel changed
+ */
+function keepListButtonInPlace(button, topBefore) {
+  const list = document.getElementById('placeList');
+  if (getComputedStyle(list).overflowY === 'auto') return; // desktop: own scroll box
+  const moved = button.getBoundingClientRect().top - topBefore;
+  // 'instant': Bootstrap sets smooth scrolling on the page, which would show the jump
+  if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'instant' });
+}
+
 /** One click listener on the whole list (event delegation) instead of one per button. */
 function initListClicks() {
   document.getElementById('placeList').addEventListener('click', (event) => {
     const button = event.target.closest('.place-btn');
-    if (button) selectPlace(button.dataset.id);
+    if (!button) return;
+    // Measured before selectPlace() refills the detail panel above the list
+    const topBefore = button.getBoundingClientRect().top;
+    selectPlace(button.dataset.id);
+    keepListButtonInPlace(button, topBefore);
   });
 }
 
@@ -270,8 +292,9 @@ function renderDetail(place) {
 }
 
 /**
- * Show a place's photo in the detail panel, or hide the photo frame when the place has
- * none in locations.json (or nothing is selected), so the panel never shows an empty box.
+ * Show a place's photo and its credit line in the detail panel, or hide both when the
+ * place has no photo in locations.json (or nothing is selected), so the panel never
+ * shows an empty box. The credit (author, title, license) comes from the place's "credit".
  * @param {object|null} place
  */
 function setDetailPhoto(place) {
@@ -280,6 +303,11 @@ function setDetailPhoto(place) {
   // Re-selecting the same place leaves the <img> alone, so the photo doesn't reload or flicker
   if (frame.innerHTML !== image) frame.innerHTML = image;
   frame.hidden = image === '';
+
+  const credit = document.getElementById('detailCredit');
+  const creditHTML = place ? photoCreditHTML(place) : '';
+  if (credit.innerHTML !== creditHTML) credit.innerHTML = creditHTML;
+  credit.hidden = creditHTML === '';
 }
 
 /**

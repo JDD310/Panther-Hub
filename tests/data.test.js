@@ -39,6 +39,21 @@ function assertPhoto(item, label) {
     assert.ok(Number.isInteger(item[dim]) && item[dim] > 0,
       `${label}.${dim} should be the photo's ${dim} in pixels (stops the page shifting as it loads)`);
   });
+
+  // The credit line shown with the photo (photoCreditHTML in common.js). Every photo needs one:
+  // for your own photo, just { "author": "<your name>" }
+  const { credit } = item;
+  assert.ok(credit && typeof credit === 'object', `${label}.credit is required with an image (at least { "author": … })`);
+  assertText(credit.author, `${label}.credit.author`);
+  ['title', 'license'].forEach((field) => {
+    if (credit[field] !== undefined) assertText(credit[field], `${label}.credit.${field}`);
+  });
+  ['url', 'licenseUrl'].forEach((field) => {
+    if (credit[field] !== undefined) assert.match(credit[field], /^https:\/\/\S+$/, `${label}.credit.${field} should be an https:// link`);
+  });
+  // A license is credited by name AND link (Creative Commons licenses ask for the link)
+  assert.equal(credit.license === undefined, credit.licenseUrl === undefined,
+    `${label}.credit needs both license and licenseUrl, or neither (your own photo)`);
 }
 
 /** Assert every item has a unique, URL-safe id. */

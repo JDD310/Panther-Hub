@@ -14,7 +14,14 @@
       "image": "img/lewis-library.jpg",
       "alt": "Corner of the Frank & Laura Lewis Library: its name in metal letters above tall glass windows, with potted hydrangeas and a wooden bench",
       "width": 360,
-      "height": 478
+      "height": 478,
+      "credit": {
+        "title": "LaGrange College Library",
+        "url": "https://www.flickr.com/photos/25893203@N07/3589433572",
+        "author": "McCain Library @ Erskine College and Seminary",
+        "license": "CC BY-NC-ND 2.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/2.0/"
+      }
     },
     {
       "id": "pitts",

@@ -506,38 +506,79 @@ const CARD_PHOTOS = `[...document.querySelectorAll('#diningCards article[data-id
     return { id: card.dataset.id, alt: img ? img.getAttribute('alt') : null };
   })`;
 
-// Whether the map's detail panel shows its photo frame, and the photo's alt text
+// Whether the map's detail panel shows its photo frame, the photo's alt text, and the
+// photo's credit line (its text and link targets; null when hidden)
 const DETAIL_PHOTO = `(() => {
   const frame = document.getElementById('detailPhoto');
   const img = frame.querySelector('img');
-  return { shown: getComputedStyle(frame).display !== 'none', alt: img ? img.getAttribute('alt') : null };
+  const credit = document.getElementById('detailCredit');
+  const creditShown = getComputedStyle(credit).display !== 'none';
+  return {
+    shown: getComputedStyle(frame).display !== 'none',
+    alt: img ? img.getAttribute('alt') : null,
+    credit: creditShown ? credit.textContent : null,
+    creditLinks: creditShown ? [...credit.querySelectorAll('a')].map((a) => a.getAttribute('href')) : [],
+  };
 })()`;
 
 // Which parts of the detail panel are inside its aria-live region: the text should be, the
 // photo should not (or its alt text would be read before the place's name)
 const DETAIL_LIVE = `({
   photo: !!document.getElementById('detailPhoto').closest('[aria-live]'),
+  credit: !!document.getElementById('detailCredit').closest('[aria-live]'),
   name: !!document.getElementById('detailName').closest('[aria-live]'),
   saveSpot: !!document.getElementById('saveSpot').closest('[aria-live]'),
 })`;
 
-// The selected place's photo: loaded, beside the text column (not above it), and its height
-// next to the text column's
+// The selected place's photo: loaded, beside the text column (not above it), its height
+// next to the text column's, and its credit line below both (not squeezed under the photo)
 const DETAIL_LAYOUT = `(() => {
   const photo = document.getElementById('detailPhoto').getBoundingClientRect();
   const text = document.querySelector('#detailPanel .detail-text').getBoundingClientRect();
+  const credit = document.getElementById('detailCredit').getBoundingClientRect();
   const img = document.querySelector('#detailPhoto img');
   return {
     loaded: !!img && img.complete && img.naturalWidth > 0,
     besideText: text.left >= photo.right && Math.abs(text.top - photo.top) < 1,
     notTallerThanText: photo.height <= text.height,
+    creditBelowRow: credit.top >= Math.max(photo.bottom, text.bottom) && Math.abs(credit.left - photo.left) < 1
+      && credit.width > photo.width,
   };
 })()`;
 
-/** What DETAIL_PHOTO should be for a place: its photo, or no frame at all when it has none. */
-const detailPhotoFor = (place) => (place && place.image
-  ? { shown: true, alt: place.alt }
-  : { shown: false, alt: null });
+/**
+ * Click a place's list button and report how far that button moved on screen, right away and
+ * after the next frames (so a late scroll-anchoring adjustment would show). The button is
+ * first scrolled to 300px from the top of the window.
+ */
+const clickAndMeasureMove = (page, id) => page.evaluate(`(async () => {
+  const button = [...document.querySelectorAll('#placeList .place-btn')].find((b) => b.dataset.id === ${JSON.stringify(id)});
+  window.scrollBy({ top: button.getBoundingClientRect().top - 300, behavior: 'instant' });
+  const before = button.getBoundingClientRect().top;
+  button.click();
+  const now = button.getBoundingClientRect().top - before;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return { now: Math.round(now), later: Math.round(button.getBoundingClientRect().top - before) };
+})()`);
+
+/**
+ * What DETAIL_PHOTO should be for a place: its photo and credit line, or neither when it has
+ * no photo. The credit text is checked for its parts (photoCreditHTML in common.test.js
+ * covers the exact wording).
+ */
+function expectDetailPhoto(actual, place, message) {
+  if (!place || !place.image) {
+    assert.deepEqual(actual, { shown: false, alt: null, credit: null, creditLinks: [] }, `${message}: no photo, no credit`);
+    return;
+  }
+  assert.equal(actual.shown, true, `${message}: photo shown`);
+  assert.equal(actual.alt, place.alt, `${message}: alt text`);
+  const { title, url, author, license, licenseUrl } = place.credit;
+  [title, author, license].filter(Boolean).forEach((part) => {
+    assert.ok(actual.credit && actual.credit.includes(part), `${message}: credit line names "${part}"`);
+  });
+  assert.deepEqual(actual.creditLinks, [url, licenseUrl].filter(Boolean), `${message}: credit links the photo page and the license`);
+}
 
 /** Click a place's result button (selects it and fills the detail panel). */
 const clickPlace = (page, id) =>
@@ -913,17 +954,17 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
 
       // The detail panel's photo frame: hidden until a place is picked, then shown only for a
       // place with a photo (with its alt text), never as an empty placeholder box
-      assert.deepEqual(await page.evaluate(DETAIL_PHOTO), detailPhotoFor(null), 'no photo frame before a place is picked');
+      expectDetailPhoto(await page.evaluate(DETAIL_PHOTO), null, 'before a place is picked');
       for (const place of places) {
         await clickPlace(page, place.id);
-        assert.deepEqual(await page.evaluate(DETAIL_PHOTO), detailPhotoFor(place), `${place.name}: detail photo`);
+        expectDetailPhoto(await page.evaluate(DETAIL_PHOTO), place, place.name);
       }
     });
 
     await checkSubtest('map.html: a detail photo loads beside the text and stays out of the live region', 'map.html', async (page) => {
       await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
-      assert.deepEqual(await page.evaluate(DETAIL_LIVE), { photo: false, name: true, saveSpot: true },
-        'the name, details and Save spot are announced; the photo is not (its alt would come first)');
+      assert.deepEqual(await page.evaluate(DETAIL_LIVE), { photo: false, credit: false, name: true, saveSpot: true },
+        'the name, details and Save spot are announced; the photo and its credit are not (the alt would come first)');
       const withPhoto = places.find((p) => p.image);
       if (!withPhoto) return; // no place has a photo yet, so there is no layout to check
       // Desktop, then a phone, where the panel sits above the results list
@@ -933,10 +974,22 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
         const layout = await page.waitFor(DETAIL_LAYOUT, (l) => l.loaded);
         assert.ok(layout.loaded, `${width}px: the ${withPhoto.name} photo loads`);
         assert.ok(layout.besideText, `${width}px: the photo sits beside the text, not above it`);
-        if (width < 576) {
-          // A thumbnail no taller than the text: picking a place with a photo doesn't push the
-          // results list down by the photo's height
-          assert.ok(layout.notTallerThanText, `${width}px: the thumbnail is no taller than the text beside it`);
+        assert.ok(layout.creditBelowRow, `${width}px: the credit line runs below the photo and text, full width`);
+        // No taller than the text beside it, so the photo itself adds no height to the panel
+        assert.ok(layout.notTallerThanText, `${width}px: the photo is no taller than the text beside it`);
+      }
+      await expectReadable(page, '#detailCredit, #detailCredit a', 'photo credit and its links (light)');
+
+      // Below lg the detail panel sits above the results list, and its height changes from place
+      // to place (photo and credit, longer descriptions). A tapped list button must stay where
+      // it was on screen, not move under the user's finger.
+      const withoutPhoto = places.filter((p) => !p.image).map((p) => p.id);
+      const sequence = [withoutPhoto[0], withPhoto.id, withoutPhoto[1], withPhoto.id, withoutPhoto[2]];
+      for (const [width, height] of [[390, 844], [768, 900]]) {
+        await page.setWindowSize(width, height);
+        for (const id of sequence) {
+          const move = await clickAndMeasureMove(page, id);
+          assert.deepEqual(move, { now: 0, later: 0 }, `${width}px: tapping ${id} leaves its list button in place`);
         }
       }
       await page.setWindowSize(1280, 900);
@@ -1276,6 +1329,11 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
       await clickPlace(page, spot.id); // enables Save spot and Directions
       await expectReadable(page, '#saveSpot, #directions', 'Save spot and Directions');
+      const withPhoto = places.find((p) => p.image);
+      if (withPhoto) {
+        await clickPlace(page, withPhoto.id);
+        await expectReadable(page, '#detailCredit, #detailCredit a', 'photo credit and its links');
+      }
       await expectReadable(page, '.chip, .place-btn', 'category chips and result list');
       await typePlaceSearch(page, 'zzzz no such place');
       await expectEventually(page, "!!document.getElementById('clearFilters')", true, 'empty state shown');

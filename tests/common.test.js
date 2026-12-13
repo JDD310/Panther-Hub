@@ -191,6 +191,45 @@ test('every photo in the data renders with its alt text and size', () => {
   });
 });
 
+test('photoCreditHTML: title, author and license, linked; nothing without a photo or credit', () => {
+  const photoCreditHTML = get('photoCreditHTML');
+  const credit = {
+    title: 'LaGrange College Library',
+    url: 'https://www.flickr.com/photos/1/2',
+    author: 'McCain Library @ Erskine College and Seminary',
+    license: 'CC BY-NC-ND 2.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-nc-nd/2.0/',
+  };
+  assert.equal(photoCreditHTML({ image: 'img/a.jpg', credit }),
+    'Photo: <a href="https://www.flickr.com/photos/1/2">“LaGrange College Library”</a> by McCain Library @ Erskine College and Seminary, '
+    + '<a href="https://creativecommons.org/licenses/by-nc-nd/2.0/">CC BY-NC-ND 2.0</a>');
+  // Your own photo: just the author
+  assert.equal(photoCreditHTML({ image: 'img/a.jpg', credit: { author: 'Jo Student' } }), 'Photo by Jo Student');
+  // No title: the author links to the photo's page
+  assert.equal(photoCreditHTML({ image: 'img/a.jpg', credit: { author: 'Jo', url: 'https://example.org/p' } }),
+    'Photo by <a href="https://example.org/p">Jo</a>');
+  // No photo, no credit, or no author → no line
+  assert.equal(photoCreditHTML({ image: '', credit }), '');
+  assert.equal(photoCreditHTML({ image: 'img/a.jpg' }), '');
+  assert.equal(photoCreditHTML({ image: 'img/a.jpg', credit: { title: 'x' } }), '');
+  assert.equal(photoCreditHTML(null), '');
+  // Data is escaped, and only http(s) URLs become links
+  assert.equal(photoCreditHTML({ image: 'img/a.jpg', credit: { author: '<b>A & "B"</b>', url: 'javascript:alert(1)', license: 'L', licenseUrl: 'https://x.org/?a="b"' } }),
+    'Photo by &lt;b&gt;A &amp; "B"&lt;/b&gt;, <a href="https://x.org/?a=&quot;b&quot;">L</a>');
+});
+
+test('every photo in the data renders a credit line with its author and license', () => {
+  const photoCreditHTML = get('photoCreditHTML');
+  const items = [...readJSON('data/dining.json').locations, ...readJSON('data/locations.json').places];
+  items.filter((item) => item.image).forEach((item) => {
+    const html = photoCreditHTML(item);
+    assert.ok(html.includes(escapeHTML(item.credit.author)), `${item.id}: credit names the author`);
+    if (item.credit.license) {
+      assert.ok(html.includes(`<a href="${item.credit.licenseUrl}">${escapeHTML(item.credit.license)}</a>`), `${item.id}: license is linked`);
+    }
+  });
+});
+
 test('loadJSON / saveJSON round-trip, and fall back when storage is blocked', () => {
   const ok = loadBrowserScripts(['js/common.js']);
   assert.deepEqual(ok('loadJSON')('missing', ['fallback']), ['fallback']);
