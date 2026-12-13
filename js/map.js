@@ -256,6 +256,7 @@ function renderDetail(place) {
   document.getElementById('detailName').textContent = place.name;
   document.getElementById('detailMeta').textContent = `${place.category} · ${place.area}`;
   document.getElementById('detailDesc').textContent = place.description;
+  setDetailPhoto(place);
 
   // Directions: open OpenStreetMap routing to this place's coordinates
   const directions = document.getElementById('directions');
@@ -266,6 +267,19 @@ function renderDetail(place) {
 
   // selectedId is already this place, so the button shows its saved state
   updateSaveButton();
+}
+
+/**
+ * Show a place's photo in the detail panel, or hide the photo frame when the place has
+ * none in locations.json (or nothing is selected), so the panel never shows an empty box.
+ * @param {object|null} place
+ */
+function setDetailPhoto(place) {
+  const frame = document.getElementById('detailPhoto');
+  const image = place ? photoHTML(place) : '';
+  // Re-selecting the same place leaves the <img> alone, so the photo doesn't reload or flicker
+  if (frame.innerHTML !== image) frame.innerHTML = image;
+  frame.hidden = image === '';
 }
 
 /**
@@ -292,6 +306,7 @@ function clearDetail() {
   document.getElementById('detailName').textContent = detailDefaults.name;
   document.getElementById('detailMeta').textContent = detailDefaults.meta;
   document.getElementById('detailDesc').textContent = '';
+  setDetailPhoto(null);
 
   // A disabled link can still be reached with Tab, so take it out of the tab order too
   const directions = document.getElementById('directions');

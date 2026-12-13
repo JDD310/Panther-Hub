@@ -121,4 +121,26 @@ PAGES.forEach((page) => {
       assert.match(tag, /rel="[^"]*noopener/, `${tag} should have rel="noopener"`);
     });
   });
+
+  test(`${page}: every <img> (in the page or built by its scripts) sets width and height`, () => {
+    [html, scriptText].forEach((text) => {
+      // <img\s, not <img\b: a bare "<img>" is a comment talking about one, not a tag
+      (text.match(/<img\s[^>]*>/g) || []).forEach((tag) => {
+        assert.match(tag, /\swidth="[^"]+"/, `${tag} needs width (reserves its space, so the page doesn't shift)`);
+        assert.match(tag, /\sheight="[^"]+"/, `${tag} needs height (reserves its space, so the page doesn't shift)`);
+        assert.match(tag, /\salt="/, `${tag} needs an alt attribute`);
+      });
+    });
+  });
+
+  test(`${page}: header shows the logo, and the tab shows the favicon`, () => {
+    const brand = (html.match(/<a class="navbar-brand[^"]*" href="index\.html">([^]*?)<\/a>/) || [])[1];
+    assert.ok(brand, 'missing the .navbar-brand link to index.html');
+    // alt="" because the link text "Panther Hub" already names it; an alt would be read twice
+    assert.match(brand, /<img class="logo-mark" src="img\/logo\.svg" alt="" width="40" height="40">/,
+      'the brand link should hold the decorative logo <img>');
+    assert.match(brand, /Panther Hub/, 'the brand link should keep its text');
+    assert.match(html, /<link rel="icon" href="img\/logo\.svg" type="image\/svg\+xml">/, 'missing the SVG favicon');
+    assert.match(html, /<link rel="apple-touch-icon" href="img\/apple-touch-icon\.png">/, 'missing the iOS home-screen icon');
+  });
 });

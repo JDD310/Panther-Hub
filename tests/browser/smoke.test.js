@@ -272,7 +272,8 @@ async function openPage(cdp, origin, file) {
         const { url, status } = p.response;
         if (status < 400) break;
         if (!url.startsWith(origin)) noteThirdParty(url, p.type, `HTTP ${status}`);
-        // Browsers request /favicon.ico on their own; the site doesn't reference one, so its 404 isn't a bug.
+        // The pages link their favicon (img/logo.svg), but a browser may still ask for /favicon.ico
+        // on its own; the site has no file there, and that 404 isn't a bug.
         else if (!url.endsWith('/favicon.ico')) page.errors.push(`HTTP ${status} for ${url}`);
         break;
       }
@@ -482,6 +483,40 @@ async function typePlaceSearch(page, text) {
 /** Click the chip for a category. */
 const clickChip = (page, category) =>
   page.evaluate(`document.querySelector('#categoryChips .chip[data-category=${JSON.stringify(category)}]').click()`);
+
+/* ---------- Images and branding (PH-26) ---------- */
+
+// The header logo (loaded, not a broken image; decorative alt="") and the favicon link
+const LOGO_STATE = `(() => {
+  const img = document.querySelector('.navbar-brand img.logo-mark');
+  const icon = document.querySelector('link[rel="icon"]');
+  return {
+    loaded: !!img && img.complete && img.naturalWidth > 0,
+    alt: img ? img.getAttribute('alt') : null,
+    favicon: icon ? icon.getAttribute('href') : null,
+  };
+})()`;
+const LOGO_OK = { loaded: true, alt: '', favicon: 'img/logo.svg' };
+
+// Dining cards that show a photo frame, with the photo's alt text (null: an empty frame)
+const CARD_PHOTOS = `[...document.querySelectorAll('#diningCards article[data-id]')]
+  .filter((card) => card.querySelector('.card-photo'))
+  .map((card) => {
+    const img = card.querySelector('.card-photo img');
+    return { id: card.dataset.id, alt: img ? img.getAttribute('alt') : null };
+  })`;
+
+// Whether the map's detail panel shows its photo frame, and the photo's alt text
+const DETAIL_PHOTO = `(() => {
+  const frame = document.getElementById('detailPhoto');
+  const img = frame.querySelector('img');
+  return { shown: getComputedStyle(frame).display !== 'none', alt: img ? img.getAttribute('alt') : null };
+})()`;
+
+/** What DETAIL_PHOTO should be for a place: its photo, or no frame at all when it has none. */
+const detailPhotoFor = (place) => (place && place.image
+  ? { shown: true, alt: place.alt }
+  : { shown: false, alt: null });
 
 /** Click a place's result button (selects it and fills the detail panel). */
 const clickPlace = (page, id) =>
@@ -756,7 +791,7 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
     /** Run one page's checks as a subtest (with CDN retries, see checkPage). */
     const checkSubtest = (name, file, checks) => t.test(name, (st) => checkPage(st, cdp, origin, file, checks));
 
-    await checkSubtest('index.html: clock, dining-now list, saved spots empty state', 'index.html', async (page) => {
+    await checkSubtest('index.html: clock, dining-now list, saved spots empty state, logo', 'index.html', async (page) => {
       const clock = await page.waitFor("document.getElementById('clock').textContent", (v) => v !== '--:--:--');
       assert.notEqual(clock, '--:--:--', 'the clock should be ticking');
       await expectEventually(page, "document.querySelectorAll('#diningNow li').length", dining.locations.length,
@@ -764,11 +799,18 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       // The Chrome profile is new for each run, so nothing is saved yet
       await expectEventually(page, SAVED_CARD, { links: [], text: SAVED_EMPTY_TEXT },
         '"My saved spots" shows the empty state when nothing is saved');
+      await expectEventually(page, LOGO_STATE, LOGO_OK, 'the header logo loads (alt="") and the favicon is linked');
     });
 
-    await checkSubtest('dining.html: one card per location, weekly table filled', 'dining.html', async (page) => {
+    await checkSubtest('dining.html: one card per location, weekly table filled, photos only where there are photos', 'dining.html', async (page) => {
+      await expectEventually(page, LOGO_STATE, LOGO_OK, 'the header logo loads (alt="") and the favicon is linked');
       await expectEventually(page, "document.querySelectorAll('#diningCards article').length",
         dining.locations.length, 'one card per location in dining.json');
+      // A location without a photo gets no empty placeholder frame; one with a photo shows it with its alt text
+      // (a photo file that is missing fails the test as an HTTP 404)
+      assert.deepEqual(await page.evaluate(CARD_PHOTOS),
+        dining.locations.filter((l) => l.image).map((l) => ({ id: l.id, alt: l.alt })),
+        'a photo frame on exactly the cards whose location has a photo, each with its alt text');
       const rows = await page.waitFor("document.querySelectorAll('#hoursBody tr').length", (n) => n > 0);
       assert.ok(rows > 0, 'weekly hours table should have rows');
       await expectEventually(page, "document.querySelectorAll('#diningCards .status-pill').length",
@@ -840,12 +882,21 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       await expectEventually(page, FILTER_NOTE, noteFor(openIds.length, total), '#filterNote count for open now');
     });
 
-    await checkSubtest('map.html: map, one pin and one list entry per place', 'map.html', async (page) => {
+    await checkSubtest('map.html: map, one pin and one list entry per place, detail photo only where there is one', 'map.html', async (page) => {
+      await expectEventually(page, LOGO_STATE, LOGO_OK, 'the header logo loads (alt="") and the favicon is linked');
       await expectEventually(page, "document.querySelectorAll('#placeList .place-btn').length",
         places.length, 'one result button per place');
       await expectEventually(page, "document.querySelectorAll('#map .leaflet-marker-icon').length",
         places.length, 'one map pin per place');
       await expectEventually(page, "document.getElementById('resultCount').textContent", String(places.length));
+
+      // The detail panel's photo frame: hidden until a place is picked, then shown only for a
+      // place with a photo (with its alt text), never as an empty placeholder box
+      assert.deepEqual(await page.evaluate(DETAIL_PHOTO), detailPhotoFor(null), 'no photo frame before a place is picked');
+      for (const place of places) {
+        await clickPlace(page, place.id);
+        assert.deepEqual(await page.evaluate(DETAIL_PHOTO), detailPhotoFor(place), `${place.name}: detail photo`);
+      }
     });
 
     await checkSubtest('map.html: search + category chips filter the list and pins together, Clear filters', 'map.html', async (page) => {
@@ -1048,7 +1099,7 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       await page.setWindowSize(1280, 900);
 
       // The red Save spot button (enabled now) and the red active nav link, in the light theme
-      await expectReadable(page, '#saveSpot, .nav-link, .logo-mark', 'Save spot, nav links and logo (light)');
+      await expectReadable(page, '#saveSpot, .nav-link, .navbar-brand', 'Save spot, nav links and brand name (light)');
     });
 
     // A ?spot= link to the last place (the Dashboard's saved-spot links) selects it the same way:
@@ -1161,7 +1212,7 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       assert.deepEqual(await page.evaluate(THEME_STATE), DARK_STATE, 'after a click: dark, pressed, sun icon, saved');
       await expectEventually(page, "document.querySelectorAll('#diningNow .status-pill').length",
         dining.locations.length, 'one OPEN/CLOSED pill per "Dining right now" row');
-      await expectReadable(page, '.btn-outline-hub, #themeToggle, .nav-link, .logo-mark, #diningNow .status-pill', 'Dashboard');
+      await expectReadable(page, '.btn-outline-hub, #themeToggle, .nav-link, .navbar-brand, #diningNow .status-pill', 'Dashboard');
     });
 
     // Each page below is a new tab, i.e. a fresh load that has to pick up the saved choice

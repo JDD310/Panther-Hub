@@ -82,19 +82,12 @@ body {
   border-bottom: 2px solid var(--ph-border) !important;
 }
 
-/* Square "PH" text mark (our own placeholder, not a college logo) until real branding lands (FINAL 09) */
+/* Paw-print logo (img/logo.svg, drawn for this project, not a college logo). The SVG
+   carries its own red square, so it looks the same in light and dark mode. */
 .logo-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  flex-shrink: 0;
   width: 40px;
   height: 40px;
-  border: 2px solid var(--ph-brand);
-  border-radius: var(--ph-radius-sm);
-  background: var(--ph-brand);
-  color: var(--ph-brand-contrast);
-  font-size: 0.8rem;
-  font-weight: 800;
 }
 
 /* Nav links styled as outlined pills; the active page is filled red, keeping the
@@ -364,19 +357,22 @@ body {
   border-width: 2px;
 }
 
-/* Photo area on each dining card; shows a placeholder until real photos exist */
-.card-photo {
-  height: 140px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* Photo frame on a dining card: only rendered for a location with a photo (dining.js).
+   The fixed height keeps every card's photo the same size, whatever the photo's shape;
+   object-fit crops it to fill the frame without stretching. The surface color shows
+   only while the photo loads. */
+.card-photo,
+.detail-photo {
   background: var(--ph-surface-alt);
   border-radius: var(--ph-radius-sm);
-  color: var(--ph-muted);
-  font-size: 2.5rem;
   overflow: hidden;
 }
-.card-photo img {
+.card-photo {
+  height: 140px;
+}
+.card-photo img,
+.detail-photo img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -480,17 +476,12 @@ body {
   font-weight: 800;
 }
 
+/* Photo of the selected place in the detail panel (frame styles shared with .card-photo);
+   map.js hides it for places without a photo. Full width on phones (section 7). */
 .detail-photo {
   width: 180px;
   height: 120px;
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--ph-surface-alt);
-  border-radius: var(--ph-radius-sm);
-  font-size: 2rem;
-  color: var(--ph-muted);
 }
 
 /* Save spot star (inline SVG): sits on the text baseline like a Bootstrap Icons <i>.

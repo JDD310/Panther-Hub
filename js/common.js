@@ -5,7 +5,8 @@
      2. localStorage helpers (loadJSON / saveJSON)
      3. Time formatting helpers
      4. Dining hours logic (isOpenNow / nextChange) — used by the
-        Dashboard AND the Dining page so the rules live in one place
+        Dashboard AND the Dining page so the rules live in one place;
+        also the HTML builders (status pill, escapeHTML, photoHTML)
      5. Theme (dark mode): saved choice or OS setting, applied on load
      6. Shared page setup (footer year, dark-mode toggle)
    Loaded in <head> on every page (so the theme is set before anything is
@@ -203,6 +204,21 @@ function escapeHTML(str) {
   const div = document.createElement('div');
   div.textContent = str ?? '';
   return div.innerHTML;
+}
+
+/**
+ * Build the <img> for a dining location or map place that has a photo in its JSON
+ * (`image`, `alt`, `width`, `height`), or '' when it has none, so a page shows no empty
+ * placeholder box. width/height let the browser reserve the photo's space before it loads
+ * (no layout shift); styles.css then crops it to fit its frame. Used by dining.js and map.js.
+ * @param {{image?: string, alt?: string, width?: number, height?: number}} item
+ * @returns {string}
+ */
+function photoHTML(item) {
+  if (!item || !item.image) return '';
+  // escapeHTML() escapes text, which leaves " as is; these values sit inside "…" attributes
+  const attr = (value) => escapeHTML(String(value ?? '')).replace(/"/g, '&quot;');
+  return `<img src="${attr(item.image)}" alt="${attr(item.alt)}" width="${attr(item.width)}" height="${attr(item.height)}" loading="lazy" decoding="async">`;
 }
 
 /* ---------- 5. Theme (dark mode) ----------

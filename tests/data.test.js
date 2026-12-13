@@ -21,6 +21,26 @@ function assertText(value, label) {
   assert.ok(value.trim().length > 0, `${label} should not be empty`);
 }
 
+// Photos should be compressed to about this size or less (Jira PH-26)
+const MAX_IMAGE_BYTES = 200 * 1024;
+
+/**
+ * Check an item's optional photo (`image`, `alt`, `width`, `height`), as photoHTML() in
+ * common.js reads it: no image is fine (the page shows no photo frame); an image must
+ * exist in img/, have alt text, and give its pixel size so the page doesn't shift as it loads.
+ */
+function assertPhoto(item, label) {
+  assert.equal(typeof (item.image ?? ''), 'string', `${label}.image should be a string`);
+  if (!item.image) return;
+  assert.match(item.image, /^img\/[^/]+\.(jpe?g|png|webp|avif|svg)$/i, `${label}.image "${item.image}" should be a file in img/`);
+  assert.ok(fs.existsSync(path.join(ROOT, item.image)), `${label}.image "${item.image}" does not exist`);
+  assertText(item.alt, `${label}.alt (required when there is an image)`);
+  ['width', 'height'].forEach((dim) => {
+    assert.ok(Number.isInteger(item[dim]) && item[dim] > 0,
+      `${label}.${dim} should be the photo's ${dim} in pixels (stops the page shifting as it loads)`);
+  });
+}
+
 /** Assert every item has a unique, URL-safe id. */
 function assertUniqueIds(items, label) {
   const seen = new Set();
@@ -42,11 +62,7 @@ test('dining.json: locations have the fields the cards and table use', () => {
     assertText(loc.name, `${loc.id}.name`);
     assertText(loc.kind, `${loc.id}.kind`);
     if (loc.keywords !== undefined) assert.ok(Array.isArray(loc.keywords), `${loc.id}.keywords should be an array`);
-    assert.equal(typeof (loc.image ?? ''), 'string', `${loc.id}.image should be a string`);
-    if (loc.image) {
-      assert.ok(fs.existsSync(path.join(ROOT, loc.image)), `${loc.id}.image "${loc.image}" does not exist`);
-      assertText(loc.alt, `${loc.id}.alt (required when there is an image)`);
-    }
+    assertPhoto(loc, loc.id);
     assert.equal(typeof loc.hours, 'object', `${loc.id}.hours should be an object`);
     Object.keys(loc.hours).forEach((day) => {
       assert.ok(DAY_KEYS.includes(day), `${loc.id}.hours has unknown day key "${day}"`);
@@ -97,9 +113,19 @@ test('locations.json: places have valid coordinates near campus and known catego
     ['name', 'category', 'area', 'description'].forEach((field) => assertText(p[field], `${p.id}.${field}`));
     assert.ok(chipCategories.includes(p.category),
       `${p.id}.category "${p.category}" has no filter chip in map.html (${chipCategories.join(', ')})`);
+    assertPhoto(p, p.id);
     assert.ok(Number.isFinite(p.lat) && Number.isFinite(p.lng), `${p.id} needs numeric lat/lng`);
     // ~5 km box around the campus center catches swapped lat/lng or a dropped minus sign.
     assert.ok(Math.abs(p.lat - center.lat) < 0.05 && Math.abs(p.lng - center.lng) < 0.05,
       `${p.id} (${p.lat}, ${p.lng}) is not near the campus center (${center.lat}, ${center.lng})`);
+  });
+});
+
+test('img/: every image is compressed to 200 KB or less', () => {
+  const files = fs.readdirSync(path.join(ROOT, 'img')).filter((f) => !f.startsWith('.'));
+  assert.ok(files.length > 0, 'img/ should hold at least the logo');
+  files.forEach((f) => {
+    const { size } = fs.statSync(path.join(ROOT, 'img', f));
+    assert.ok(size <= MAX_IMAGE_BYTES, `img/${f} is ${Math.round(size / 1024)} KB; compress it to 200 KB or less`);
   });
 });

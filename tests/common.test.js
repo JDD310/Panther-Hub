@@ -166,6 +166,31 @@ test('escapeHTML escapes markup characters and handles null', () => {
   assert.equal(escapeHTML(undefined), '');
 });
 
+test('photoHTML: an <img> with alt, width and height, or nothing when there is no photo', () => {
+  const photoHTML = get('photoHTML');
+  assert.equal(photoHTML({ image: 'img/pitts.jpg', alt: 'Pitts Dining Hall serving line', width: 800, height: 500 }),
+    '<img src="img/pitts.jpg" alt="Pitts Dining Hall serving line" width="800" height="500" loading="lazy" decoding="async">');
+  // No photo → no placeholder box: the caller leaves the frame out
+  assert.equal(photoHTML({ image: '', alt: 'unused' }), '');
+  assert.equal(photoHTML({}), '');
+  assert.equal(photoHTML(null), '');
+  // Data is escaped, quotes included (the values sit inside "…" attributes)
+  assert.equal(photoHTML({ image: 'img/a.jpg', alt: 'The "Hill" <Grill> & Bistro', width: 1, height: 1 }),
+    '<img src="img/a.jpg" alt="The &quot;Hill&quot; &lt;Grill&gt; &amp; Bistro" width="1" height="1" loading="lazy" decoding="async">');
+  // A missing alt still gives alt="" rather than no alt at all (data.test.js requires one with a photo)
+  assert.match(photoHTML({ image: 'img/a.jpg' }), /\salt=""/);
+});
+
+test('every photo in the data renders with its alt text and size', () => {
+  const photoHTML = get('photoHTML');
+  const items = [...readJSON('data/dining.json').locations, ...readJSON('data/locations.json').places];
+  items.filter((item) => item.image).forEach((item) => {
+    const html = photoHTML(item);
+    assert.ok(html.includes(` alt="${escapeHTML(item.alt).replace(/"/g, '&quot;')}"`), `${item.id}: alt text`);
+    assert.ok(html.includes(` width="${item.width}" height="${item.height}"`), `${item.id}: width and height`);
+  });
+});
+
 test('loadJSON / saveJSON round-trip, and fall back when storage is blocked', () => {
   const ok = loadBrowserScripts(['js/common.js']);
   assert.deepEqual(ok('loadJSON')('missing', ['fallback']), ['fallback']);
