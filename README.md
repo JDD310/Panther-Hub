@@ -4,7 +4,7 @@ A three-page Campus Life Super App for LaGrange College students: check the weat
 
 > Student project, not an official LaGrange College site.
 
-**Live site:** _[add GitHub Pages URL after deploy — PH-16]_
+**Live site:** https://jdd310.github.io/Panther-Hub/
 
 ## Status: MVP (Unit 12)
 
@@ -55,4 +55,3 @@ or use the VS Code Live Server extension.
 - Replace placeholder hours in `data/dining.json` with verified hours (Jira PH-5)
 - Replace placeholder places and coordinates in `data/locations.json` (Jira PH-6)
 - Set the real quick-link URLs in `index.html` (Jira PH-11)
-- Deploy to GitHub Pages and add the live URL above (Jira PH-16)
