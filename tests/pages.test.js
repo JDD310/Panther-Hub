@@ -1,7 +1,9 @@
 /* =====================================================================
    pages.test.js — static checks on the three HTML pages and their scripts:
    valid structure, no broken local links, every id the JS looks up exists,
-   labels/ARIA point at real elements, CDN versions are pinned.
+   labels/ARIA point at real elements, CDN versions are pinned, and the
+   accessibility basics (skip link, heading levels, labelled fields and
+   icon-only buttons, new-tab links that say so, focusable scroll boxes).
    Run: node --test "tests/*.test.js"
    ===================================================================== */
 
@@ -119,6 +121,59 @@ PAGES.forEach((page) => {
     (html.match(/<img\b[^>]*>/g) || []).forEach((tag) => assert.match(tag, /\salt="/, `${tag} needs an alt attribute`));
     (html.match(/<a\b[^>]*target="_blank"[^>]*>/g) || []).forEach((tag) => {
       assert.match(tag, /rel="[^"]*noopener/, `${tag} should have rel="noopener"`);
+    });
+  });
+
+  test(`${page}: a "Skip to main content" link comes first and points at <main>`, () => {
+    const body = html.slice(html.indexOf('<body'));
+    const first = (body.match(/<a\b[^>]*>[^<]*<\/a>/) || [''])[0];
+    assert.match(first, /\bskip-link\b/, 'the first link in <body> should be the skip link');
+    assert.match(first, /href="#main"/, 'the skip link should point at #main');
+    assert.match(first, />Skip to main content</, 'the skip link should say "Skip to main content"');
+  });
+
+  test(`${page}: headings start at <h1> and never skip a level`, () => {
+    // Static headings, then the ones the page's script builds (e.g. an <h2> per dining card)
+    const levels = [...`${html}\n${scriptText}`.matchAll(/<h([1-6])[\s>]/g)].map((m) => Number(m[1]));
+    assert.equal(levels[0], 1, 'the first heading should be the <h1>');
+    levels.forEach((level, i) => {
+      if (i > 0) assert.ok(level <= levels[i - 1] + 1, `<h${level}> follows <h${levels[i - 1]}>, skipping a level`);
+    });
+  });
+
+  test(`${page}: every form field has a <label> (or aria-label)`, () => {
+    const labelled = new Set(attrValues(html, 'for'));
+    (html.match(/<(input|select|textarea)\b[^>]*>/g) || []).forEach((tag) => {
+      const id = (tag.match(/\sid="([^"]+)"/) || [])[1];
+      assert.ok((id && labelled.has(id)) || /\saria-label="[^"]+"/.test(tag), `${tag} needs a <label for> or an aria-label`);
+    });
+  });
+
+  test(`${page}: icon-only buttons have an aria-label`, () => {
+    [html, scriptText].forEach((text) => {
+      [...text.matchAll(/<button\b([^>]*)>([^]*?)<\/button>/g)].forEach(([tag, attrs, inner]) => {
+        // What a screen reader would read: text and ${…} values, minus icons and aria-hidden parts
+        const spoken = inner
+          .replace(/<svg\b[^]*?<\/svg>/g, '')
+          .replace(/<(\w+)\b[^>]*aria-hidden="true"[^>]*>[^]*?<\/\1>/g, '')
+          .replace(/<[^>]+>/g, '')
+          .trim();
+        if (!spoken) assert.match(attrs, /\saria-label="[^"]+"/, `icon-only button needs an aria-label: ${tag.replace(/\s+/g, ' ').slice(0, 120)}`);
+      });
+    });
+  });
+
+  test(`${page}: links that open a new tab say so to screen readers`, () => {
+    [...html.matchAll(/<a\b[^>]*target="_blank"[^>]*>([^]*?)<\/a>/g)].forEach(([tag, inner]) => {
+      assert.match(inner, /<span class="visually-hidden">\s*\(opens in new tab\)<\/span>/,
+        `${tag.replace(/\s+/g, ' ').slice(0, 100)} should include a visually-hidden "(opens in new tab)"`);
+    });
+  });
+
+  test(`${page}: sideways-scrolling tables can be reached with the keyboard`, () => {
+    (html.match(/<div\b[^>]*class="[^"]*\btable-responsive\b[^>]*>/g) || []).forEach((tag) => {
+      assert.match(tag, /\stabindex="0"/, `${tag} needs tabindex="0" so arrow keys can scroll it`);
+      assert.match(tag, /\saria-label(ledby)?="[^"]+"/, `${tag} needs a name for that tab stop`);
     });
   });
 });

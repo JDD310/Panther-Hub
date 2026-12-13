@@ -62,6 +62,20 @@ python3 -m http.server 8000
 
 or use the VS Code Live Server extension.
 
+## Accessibility
+
+Every page, in light and dark mode:
+
+- **Keyboard:** the first Tab shows a "Skip to main content" link. Every control shows the same solid blue focus ring and works with Enter or Space, including the map pins, which select their place just as clicking them does. On the Campus Map the search and list come before the map in the Tab order, matching the desktop layout (on phones the map is still shown first). The Dining weekly-hours table can be focused and scrolled sideways with the arrow keys on a phone. After Retry on the weather card, focus stays in the card.
+- **Screen readers:** one `<h1>` per page with no skipped heading levels, a `<label>` on every field, an `aria-label` on icon-only buttons (dark mode, favorite stars, menu), `aria-pressed` on toggles (dark mode, stars, category chips, Save spot), `aria-current` on the nav link for the current page and on the selected map place, `aria-live` result counts, and "(opens in new tab)" on links that open one. Each map pin is announced by its place name.
+- **Color:** text keeps at least 4.5:1 contrast, and form fields and switches have borders that are easy to see. Nothing depends on color alone: OPEN/CLOSED are words, and saved stars, pressed chips and the selected place are filled in, not just recolored.
+- **Touch:** buttons, links, fields and map controls are at least 44×44 px. The only exceptions are the 32px map pins, which would overlap at 44px and each have a full-size list button, and the map's attribution links, which are part of a line of text.
+- **Motion:** with "reduce motion" turned on in the OS, the map jumps to a place instead of gliding and zooming, and other animations are switched off.
+
+The smoke test checks the skip link, the focus ring, the 44px targets at phone and desktop widths, Enter/Space on pins, list buttons and Save spot, focus after Retry, and the reduced-motion map. `tests/pages.test.js` checks the headings, labels, icon-only buttons and new-tab links.
+
+Lighthouse (Accessibility) and WAVE scores: *to add (screenshots for the fair).*
+
 ## Tests
 
 The tests need only [Node.js](https://nodejs.org/) 22.4 or newer (the smoke test uses Node's built-in `WebSocket`, stable since 22.4; CI uses Node 24). There's nothing to install. Check your version with `node --version`.

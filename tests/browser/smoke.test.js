@@ -7,8 +7,12 @@
    the map still fitting later filters), the desktop results list
    scrolling on its own to a selected pin's place (in view in the window
    at 900, 768 and 600px tall), Save spot, the Dashboard's
-   "My saved spots" card linking back to map.html?spot=<id>, and the
-   dark-mode toggle (saved across pages, buttons still readable).
+   "My saved spots" card linking back to map.html?spot=<id>, the
+   dark-mode toggle (saved across pages, buttons still readable), and
+   accessibility (PH-27): the skip link and focus ring with the keyboard,
+   44px touch targets on phone and desktop widths, map pins and list
+   buttons with Enter/Space, focus after the weather Retry, and the map
+   jumping instead of gliding when the OS asks for reduced motion.
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
@@ -241,7 +245,7 @@ const CDN_TYPES = new Set(['Script', 'Stylesheet']);
  *   close: () => Promise<void>,
  * }>}
  */
-async function openPage(cdp, origin, file) {
+async function openPage(cdp, origin, file, { reducedMotion = false } = {}) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const page = {
     errors: [], // uncaught JS errors + failed same-site requests: always real failures
@@ -299,8 +303,11 @@ async function openPage(cdp, origin, file) {
     await Promise.all(['Runtime.enable', 'Network.enable', 'Page.enable'].map((m) => cdp.send(m, {}, sessionId)));
     // Headless Chrome follows the host's light/dark setting, which decides the theme on a first
     // visit (common.js). Pin it to light so the run is the same on a dark-mode laptop and in CI.
-    await cdp.send('Emulation.setEmulatedMedia',
-      { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, sessionId);
+    // Reduced motion is pinned the same way: off unless a check asks for it.
+    await cdp.send('Emulation.setEmulatedMedia', { features: [
+      { name: 'prefers-color-scheme', value: 'light' },
+      { name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' },
+    ] }, sessionId);
     await cdp.send('Page.navigate', { url: `${origin}/${file}` }, sessionId);
     // A hung CDN file can stop "load" from ever firing; note it and let the checks (and retry logic) decide.
     page.loadTimedOut = await Promise.race([loadedPromise.then(() => false), wait(LOAD_TIMEOUT_MS).then(() => true)]);
@@ -334,6 +341,15 @@ async function openPage(cdp, origin, file) {
   // Type into the focused element the way a keyboard would, so the page's "input" listener fires.
   page.insertText = (text) => cdp.send('Input.insertText', { text }, sessionId).then(() => {});
 
+  // Press and release one key on the focused element, like a keyboard ('Tab', 'Enter' or ' ')
+  const KEYS = { Tab: ['Tab', 9], Enter: ['Enter', 13], ' ': ['Space', 32] };
+  page.press = async (key) => {
+    const [code, keyCode] = KEYS[key];
+    const event = { key, code, windowsVirtualKeyCode: keyCode, ...(key === 'Enter' ? { text: '\r' } : {}), ...(key === ' ' ? { text: ' ' } : {}) };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event }, sessionId);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode }, sessionId);
+  };
+
   // Resize the page's window (the viewport: innerWidth/innerHeight and 100vh) without restarting Chrome
   page.setWindowSize = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride',
     { width, height, deviceScaleFactor: 1, mobile: false }, sessionId).then(() => {});
@@ -358,9 +374,9 @@ function retryReason(page) {
  * Reloads up to CDN_RETRIES times when the failure is down to a CDN (see retryReason).
  * The tab is closed after every attempt, pass or fail.
  */
-async function checkPage(t, cdp, origin, file, checks) {
+async function checkPage(t, cdp, origin, file, checks, options) {
   for (let attempt = 1; ; attempt += 1) {
-    const page = await openPage(cdp, origin, file);
+    const page = await openPage(cdp, origin, file, options);
     try {
       let failure = null;
       try {
@@ -730,6 +746,43 @@ async function expectListState(page, expected, message) {
   assert.deepEqual(pick(actual), expected, message);
 }
 
+/* ---------- Accessibility helpers (PH-27) ---------- */
+
+// The focused element: id (or tag + first class), and whether it shows the site's focus ring
+const FOCUSED = `(() => {
+  const el = document.activeElement;
+  const style = getComputedStyle(el);
+  return {
+    id: el.id || el.tagName.toLowerCase() + '.' + (el.classList[0] || ''),
+    ring: style.outlineStyle === 'solid' && style.outlineWidth === '3px',
+    inMain: !!el.closest('main'),
+  };
+})()`;
+
+// Visible controls smaller than 44×44 px. Left out on purpose: the map pins (drawn at 32px so
+// nearby pins don't overlap; every pin has a full-size list button), the map's attribution
+// credits (links inside a line of small text), and the "Open now" switch itself, whose label
+// is its 44px-tall target (checked separately).
+const SMALL_TARGETS = `[...document.querySelectorAll('a[href], button, input, select, [tabindex]:not([tabindex="-1"])')]
+  .filter((el) => !el.closest('.leaflet-marker-icon, .leaflet-control-attribution, .visually-hidden-focusable')
+    && el.id !== 'openNow' && !el.matches('.leaflet-marker-icon'))
+  .map((el) => ({ el, box: el.getBoundingClientRect() }))
+  .filter(({ el, box }) => box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden'
+    && (box.width < 43.5 || box.height < 43.5))
+  .map(({ el, box }) => (el.id || el.className || el.tagName) + ' ' + Math.round(box.width) + 'x' + Math.round(box.height))`;
+
+// Phone and desktop windows for the touch-target check
+const TARGET_WINDOWS = [{ width: 375, height: 800 }, { width: 1280, height: 900 }];
+
+/** Assert every visible control on the page is at least 44×44 px, at phone and desktop widths. */
+async function expectTouchTargets(page, file) {
+  for (const { width, height } of TARGET_WINDOWS) {
+    await page.setWindowSize(width, height);
+    const small = await page.waitFor(SMALL_TARGETS, (list) => list.length === 0);
+    assert.deepEqual(small, [], `${file} at ${width}px: controls under 44×44 px`);
+  }
+}
+
 /* ---------- The tests ---------- */
 
 const chromePath = findChrome();
@@ -754,7 +807,7 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
     cdp = await connect(await chrome.wsUrl);
 
     /** Run one page's checks as a subtest (with CDN retries, see checkPage). */
-    const checkSubtest = (name, file, checks) => t.test(name, (st) => checkPage(st, cdp, origin, file, checks));
+    const checkSubtest = (name, file, checks, options) => t.test(name, (st) => checkPage(st, cdp, origin, file, checks, options));
 
     await checkSubtest('index.html: clock, dining-now list, saved spots empty state', 'index.html', async (page) => {
       const clock = await page.waitFor("document.getElementById('clock').textContent", (v) => v !== '--:--:--');
@@ -1192,6 +1245,109 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       assert.deepEqual(await page.evaluate(THEME_STATE), { theme: 'light', pressed: 'false', icon: 'bi-moon', stored: '"light"' },
         'clicking again: light, not pressed, moon icon, saved');
     });
+
+    // Accessibility (PH-27). After the dark-mode checks, which leave the saved theme on light.
+    for (const file of ['index.html', 'dining.html', 'map.html']) {
+      await checkSubtest(`${file}: skip link first, focus ring on, 44px touch targets`, file, async (page) => {
+        // Let the page fill in (cards, list, map controls) so the targets checked are all there
+        await page.waitFor("document.querySelectorAll('#diningNow li .status-pill, #diningCards article, #placeList .place-btn').length", (n) => n > 0);
+        await page.press('Tab');
+        assert.deepEqual(await page.evaluate(FOCUSED), { id: 'a.visually-hidden-focusable', ring: true, inMain: false },
+          'the first Tab lands on the skip link, with the focus ring');
+        assert.equal(await page.evaluate('document.activeElement.textContent'), 'Skip to main content');
+        await page.press('Enter');
+        await expectEventually(page, 'location.hash', '#main', 'Enter on the skip link jumps to <main>');
+        await page.press('Tab');
+        const next = await page.evaluate(FOCUSED);
+        assert.ok(next.inMain && next.ring, `the next Tab goes to a control inside <main> and shows the ring (${JSON.stringify(next)})`);
+
+        await expectTouchTargets(page, file);
+        if (file === 'dining.html') {
+          const label = await page.evaluate("document.querySelector('label[for=\"openNow\"]').getBoundingClientRect().height");
+          assert.ok(label >= 43.5, `the "Open now only" label is the switch's 44px target (${label}px)`);
+        }
+      });
+    }
+
+    await checkSubtest('index.html: after Retry, focus stays in the weather card', 'index.html', async (page) => {
+      // Make the weather request fail inside the page (no network tricks), then show the error state
+      await page.evaluate(`(() => {
+        window.realFetch = window.fetch;
+        window.fetch = (url, ...rest) => (String(url).includes('open-meteo')
+          ? Promise.reject(new Error('offline (test)')) : window.realFetch(url, ...rest));
+        return loadWeather();
+      })()`);
+      await page.evaluate("document.getElementById('weatherRetry').focus()");
+      await page.press('Enter');
+      await expectEventually(page, '(' + FOCUSED + ').id', 'weatherRetry',
+        'Retry fails again: focus moves onto the new Retry button, not the top of the page');
+      // Now answer with a made-up forecast, so the check doesn't depend on Open-Meteo being up
+      await page.evaluate(`(() => {
+        const days = 5;
+        const forecast = { current: { temperature_2m: 60, weather_code: 1 }, daily: {
+          time: Array.from({ length: days }, (_, i) => \`2026-01-0\${i + 1}\`),
+          temperature_2m_max: Array(days).fill(65), temperature_2m_min: Array(days).fill(45), weather_code: Array(days).fill(1) } };
+        window.fetch = (url, ...rest) => (String(url).includes('open-meteo')
+          ? Promise.resolve(new Response(JSON.stringify(forecast))) : window.realFetch(url, ...rest));
+      })()`);
+      await page.press(' ');
+      await expectEventually(page, "!!document.querySelector('#weatherBody .weather-now')", true, 'the weather loads');
+      assert.equal((await page.evaluate(FOCUSED)).id, 'weatherTitle', 'Retry works: focus rests on the card heading');
+    });
+
+    await checkSubtest('map.html: pins are named buttons that answer Enter and Space', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      const pins = await page.evaluate(`[...document.querySelectorAll('#map .leaflet-marker-icon')].map((pin) => ({
+        role: pin.getAttribute('role'), title: pin.title, tabIndex: pin.tabIndex,
+        numberHidden: pin.querySelector('.map-pin span').getAttribute('aria-hidden') === 'true' }))`);
+      assert.deepEqual(pins, places.map((p) => ({ role: 'button', title: p.name, tabIndex: 0, numberHidden: true })),
+        'each pin is a focusable button named for its place (its number is aria-hidden)');
+
+      const focusPin = (p) => page.evaluate(`[...document.querySelectorAll('#map .leaflet-marker-icon')]
+        .find((pin) => pin.title === ${JSON.stringify(p.name)}).focus()`);
+      const [first, second] = [places[1], places[places.length - 1]];
+      await focusPin(first);
+      await page.press(' ');
+      await expectEventually(page, `(${DETAIL_STATE}).name`, first.name, 'Space on a pin selects its place');
+      assert.equal(await page.evaluate('window.scrollY'), 0, 'Space on a pin does not scroll the page');
+      await focusPin(second);
+      await page.press('Enter');
+      await expectEventually(page, `(${DETAIL_STATE}).name`, second.name, 'Enter on a pin selects its place');
+
+      const focusListButton = (p) => page.evaluate(`[...document.querySelectorAll('#placeList .place-btn')]
+        .find((b) => b.dataset.id === ${JSON.stringify(p.id)}).focus()`);
+      await focusListButton(places[0]);
+      await page.press('Enter');
+      await expectEventually(page, `(${DETAIL_STATE}).currentListIds`, [places[0].id], 'Enter on a list button selects it');
+      await focusListButton(places[2]);
+      await page.press(' ');
+      await expectEventually(page, `(${DETAIL_STATE}).currentListIds`, [places[2].id], 'Space on a list button selects it');
+      await page.evaluate("document.getElementById('saveSpot').focus()");
+      await page.press(' ');
+      await expectEventually(page, "document.getElementById('saveSpot').getAttribute('aria-pressed')", 'true', 'Space on Save spot saves');
+      await page.press('Enter');
+      await expectEventually(page, "document.getElementById('saveSpot').getAttribute('aria-pressed')", 'false', 'Enter on Save spot un-saves');
+    });
+
+    const jumpTo = places[places.length - 1];
+    await checkSubtest('map.html (reduced motion): the map jumps instead of gliding', `map.html?spot=${jumpTo.id}`, async (page) => {
+      await expectEventually(page, `(${DETAIL_STATE}).name`, jumpTo.name, `${jumpTo.name} fills the detail panel`);
+      assert.deepEqual(await page.evaluate('[map.options.zoomAnimation, map.options.fadeAnimation, map.options.markerZoomAnimation]'),
+        [false, false, false], 'Leaflet zoom, fade and marker animations are off');
+      // No waitForMapToSettle: without the flyTo the map is already there
+      const metersOff = await page.evaluate(`map.getCenter().distanceTo([${jumpTo.lat}, ${jumpTo.lng}])`);
+      assert.ok(metersOff < 1, `centered on ${jumpTo.name} at once (${Math.round(metersOff)} m away)`);
+
+      // A filter change fits the map in one step on the next frame, with no zoom animation
+      const category = [...new Set(places.map((p) => p.category))]
+        .find((c) => expectedPlaces(places, '', c).length > 1);
+      await clickChip(page, category);
+      const listed = expectedPlaces(places, '', category);
+      await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      assert.equal(await page.evaluate("!!document.querySelector('#map .leaflet-zoom-anim')"), false, 'no zoom animation runs');
+      const gap = await fitGap(page, places.filter((p) => listed.includes(p.id)));
+      assert.equal(gap.zoom, gap.expectedZoom, 'the map already fits the filtered places');
+    }, { reducedMotion: true });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.
     // Each step tolerates the earlier ones having failed (or never started).

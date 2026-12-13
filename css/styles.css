@@ -9,6 +9,7 @@
      5. Dining
      6. Campus Map
      7. Responsive rules (@media)
+     8. Reduced motion (@media prefers-reduced-motion)
    ===================================================================== */
 
 /* ---------- 1. Theme variables ----------
@@ -76,6 +77,22 @@ body {
   border-radius: var(--ph-radius-sm);
 }
 
+/* Keyboard focus ring: the same solid ring on every control, in the accent blue (6.7:1 on
+   white, 6.2:1 on the dark page). Bootstrap's own rings on nav links and form fields are a
+   faint 25% blue, and .btn, .nav-link and the form fields switch the outline off, so the
+   later rules put it back. 3px + 1px offset fits inside the map's scrolling results list,
+   which keeps 4px of room for it (section 7). */
+:focus-visible,
+.btn:focus-visible,
+.nav-link:focus-visible,
+.navbar-toggler:focus-visible,
+.form-control:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible {
+  outline: 3px solid var(--ph-accent);
+  outline-offset: 1px;
+}
+
 /* Thin red stripe across the top of every page, over the black rule below the header */
 .site-header {
   border-top: 4px solid var(--ph-brand);
@@ -113,6 +130,14 @@ body {
 .navbar-nav .nav-link:hover:not(.active) {
   background: var(--ph-surface-alt);
   border-color: var(--ph-brand);
+}
+
+/* Hamburger button (phones): 44×44 touch target with the same 2px outline as the
+   dark-mode button; Bootstrap's is about 56×40 with a faint 15% border */
+.navbar-toggler {
+  min-width: var(--ph-touch);
+  min-height: var(--ph-touch);
+  border: 2px solid var(--ph-border);
 }
 
 .site-footer {
@@ -164,6 +189,33 @@ body {
   --bs-btn-bg: transparent;
   --bs-btn-disabled-color: var(--ph-text);
   --bs-btn-disabled-bg: transparent;
+}
+
+/* Touch targets: the site's buttons (.btn-hub / .btn-outline-hub) and form fields are at
+   least 44px tall (Bootstrap's are 38px, 31px when small). inline-flex keeps a button's label
+   centered in the extra height; the gap stands in for the space between an icon and its
+   text, which flex layout drops. */
+.btn-hub,
+.btn-outline-hub {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: var(--ph-touch);
+}
+/* Field borders in --ph-muted (7:1 light, 7.5:1 dark) instead of Bootstrap's pale grey
+   (1.3:1), so the edge of each box is easy to see (WCAG asks 3:1 for control edges) */
+.form-control,
+.form-select {
+  min-height: var(--ph-touch);
+  border-color: var(--ph-muted);
+}
+
+/* A standalone text link (e.g. the weather card's Open-Meteo credit): 44px tall to tap */
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ph-touch);
 }
 
 /* Outlined card used across all pages */
@@ -341,20 +393,38 @@ body {
 }
 
 /* ---------- 5. Dining ---------- */
+/* "Open now only": a larger switch (44×24) beside a label that is a full 44px tall, so the
+   row is easy to tap; the label toggles the switch too. Bootstrap's own float and negative
+   margin are reset because the row is laid out with flex. */
 .open-now-switch {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: calc(var(--ph-touch) - 6px);
+  min-height: var(--ph-touch);
+  margin: 0;
+  padding-left: 0;
+}
+.open-now-switch .form-check-input {
+  flex-shrink: 0;
+  width: var(--ph-touch);
+  height: 1.5rem;
   margin: 0;
 }
+.open-now-switch .form-check-label {
+  display: flex;
+  align-items: center;
+  min-height: var(--ph-touch);
+}
 
-/* Dark mode only: Bootstrap's unchecked switch (grey border, 25% white knob) is faint on
-   the dark page, so outline it in --ph-muted (7.5:1). The knob is an SVG data URI, which
-   can't read CSS variables, so its fill repeats --ph-muted's dark value (#b5b5b5).
-   Focused and checked states keep Bootstrap's blue. */
-[data-bs-theme="dark"] .form-switch .form-check-input:not(:checked):not(:focus) {
+/* Bootstrap's unchecked switch (25% black or white border and knob) is faint in both
+   themes, so outline it and draw the knob in --ph-muted (7:1 light, 7.5:1 dark). The knob
+   is an SVG data URI, which can't read CSS variables, so its fill repeats --ph-muted's
+   value for each theme. Focused and checked states keep Bootstrap's blue. */
+.form-switch .form-check-input:not(:checked):not(:focus) {
   border-color: var(--ph-muted);
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23595959'/%3e%3c/svg%3e");
+}
+[data-bs-theme="dark"] .form-switch .form-check-input:not(:checked):not(:focus) {
   --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23b5b5b5'/%3e%3c/svg%3e");
 }
 
@@ -450,6 +520,24 @@ body {
   color: #ffffff;
 }
 
+/* Leaflet's zoom buttons (30px) and popup close button (24px) grow to the 44px touch
+   target; the popup text keeps clear of the bigger close button. (The 32px pins stay as
+   drawn: nearby pins would overlap at 44px, and each one has a full-size list button.) */
+.hub-map .leaflet-bar a {
+  width: var(--ph-touch);
+  height: var(--ph-touch);
+  line-height: var(--ph-touch);
+}
+.hub-map a.leaflet-popup-close-button {
+  width: var(--ph-touch);
+  height: var(--ph-touch);
+  font-size: 1.5rem;
+  line-height: var(--ph-touch);
+}
+.hub-map .leaflet-popup-content {
+  margin-right: var(--ph-touch);
+}
+
 /* Result list buttons */
 .place-btn {
   width: 100%;
@@ -478,6 +566,12 @@ body {
   border-radius: 50%;
   font-size: 0.75rem;
   font-weight: 800;
+}
+/* The selected place's number fills in, like its pin on the map, so the selection
+   isn't shown by the faint background change alone */
+.place-btn[aria-current="true"] .place-num {
+  background: var(--ph-border);
+  color: var(--ph-surface);
 }
 
 .detail-photo {
@@ -570,5 +664,20 @@ body {
   .navbar-nav {
     gap: 0.5rem;
     margin: 0.75rem 0;
+  }
+}
+
+/* ---------- 8. Reduced motion ----------
+   When the OS asks for reduced motion, Bootstrap already drops its own transitions and
+   smooth scrolling, and map.js stops the map's glides and zoom animations. This catches
+   anything left (Leaflet's CSS transitions, the loading spinner, later additions). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
