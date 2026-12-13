@@ -117,13 +117,6 @@ PAGES.forEach((page) => {
     });
   });
 
-  test(`${page}: images have alt text and new-tab links are safe`, () => {
-    (html.match(/<img\b[^>]*>/g) || []).forEach((tag) => assert.match(tag, /\salt="/, `${tag} needs an alt attribute`));
-    (html.match(/<a\b[^>]*target="_blank"[^>]*>/g) || []).forEach((tag) => {
-      assert.match(tag, /rel="[^"]*noopener/, `${tag} should have rel="noopener"`);
-    });
-  });
-
   test(`${page}: a "Skip to main content" link comes first and points at <main>`, () => {
     const body = html.slice(html.indexOf('<body'));
     const first = (body.match(/<a\b[^>]*>[^<]*<\/a>/) || [''])[0];
@@ -174,6 +167,13 @@ PAGES.forEach((page) => {
     (html.match(/<div\b[^>]*class="[^"]*\btable-responsive\b[^>]*>/g) || []).forEach((tag) => {
       assert.match(tag, /\stabindex="0"/, `${tag} needs tabindex="0" so arrow keys can scroll it`);
       assert.match(tag, /\saria-label(ledby)?="[^"]+"/, `${tag} needs a name for that tab stop`);
+    });
+  });
+
+  test(`${page}: images have alt text and new-tab links are safe`, () => {
+    (html.match(/<img\b[^>]*>/g) || []).forEach((tag) => assert.match(tag, /\salt="/, `${tag} needs an alt attribute`));
+    (html.match(/<a\b[^>]*target="_blank"[^>]*>/g) || []).forEach((tag) => {
+      assert.match(tag, /rel="[^"]*noopener/, `${tag} should have rel="noopener"`);
     });
   });
 });
