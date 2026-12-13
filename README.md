@@ -16,6 +16,8 @@ A three-page Campus Life Super App for LaGrange College students: check the weat
 
 On every page, the moon button in the header switches dark mode on and off. The choice is saved in localStorage and used on all three pages; on a first visit the site follows the device's light/dark setting.
 
+All three pages fit phones (from 320px wide), tablets and desktops with no sideways scrolling, following the mobile wireframes: the Dashboard cards go 1 → 2 → 3 columns, the Dining filters stack on phones and the weekly hours table scrolls sideways inside its box (its Meal column stays in view), and the Campus Map puts a shorter map above the list on phones and tablets, with the list beside the map on desktop. The headless-Chrome smoke test checks this at 320, 375, 768 and 1280px.
+
 ## Changes from MVP feedback
 
 Peer feedback on the MVP (Jira PH-25) led to these changes:
