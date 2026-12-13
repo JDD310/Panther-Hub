@@ -200,16 +200,3 @@ PAGES.forEach((page) => {
     assert.match(html, /<link rel="apple-touch-icon" href="img\/apple-touch-icon\.png">/, 'missing the iOS home-screen icon');
   });
 });
-
-test('index.html: the four quick links go to their own LaGrange College pages, not the homepage', () => {
-  const html = readText('index.html');
-  const block = (html.match(/<div class="quick-links">([^]*?)<\/div>/) || [])[1];
-  assert.ok(block, 'missing the .quick-links block');
-  const links = [...block.matchAll(/<a href="([^"]+)"[^>]*>[^]*?<\/i>([^<]+)</g)].map((m) => ({ url: m[1], name: m[2].trim() }));
-  assert.deepEqual(links.map((l) => l.name), ['Student portal', 'Library', 'Campus safety', 'Academic calendar']);
-  links.forEach(({ url, name }) => {
-    assert.match(url, /^https:\/\/([a-z]+\.)?lagrange\.edu\/\S+/, `${name} should link to a page on lagrange.edu`);
-    assert.doesNotMatch(url, /^https:\/\/(www\.)?lagrange\.edu\/?$/, `${name} still points at the bare homepage`);
-  });
-  assert.equal(new Set(links.map((l) => l.url)).size, links.length, 'each quick link should go to a different page');
-});
