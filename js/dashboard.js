@@ -3,7 +3,7 @@
      ① Greeting + live clock          (setInterval, every second)
      ② Weather card + 5-day forecast  (Open-Meteo API, fetch + async/await)
      ③ Dining right now               (data/dining.json + common.js hours logic)
-     ④ My saved spots                 (localStorage — empty state for the MVP)
+     ④ My saved spots                 (localStorage — a count until FINAL 06 / PH-23)
    Requires common.js to be loaded first.
    ===================================================================== */
 
@@ -202,17 +202,25 @@ async function loadDiningNow() {
 /* ---------- ④ My saved spots ---------- */
 
 /**
- * Show saved spots from localStorage, or the empty state.
- * Spots get saved from the map in FINAL 05; this card is finished in FINAL 06 (PH-23).
+ * The one line the saved-spots card shows for now. The map saves place ids under
+ * 'ph-saved-spots'; anything that isn't an array of string ids (hand-edited,
+ * corrupt, or blocked storage) counts as nothing saved, so bad data can't break the page.
+ * STOPGAP: only a count. Listing names from locations.json with links back to
+ * the map is FINAL 06 (PH-23).
+ * @param {any} saved - the parsed localStorage value
+ * @returns {string}
  */
+function savedSpotsMessage(saved) {
+  const ids = Array.isArray(saved) ? new Set(saved.filter((id) => typeof id === 'string')) : new Set();
+  return ids.size === 0
+    ? 'No saved spots yet — star a place on the Campus Map.'
+    : `Saved spots: ${ids.size}. Open the map to see them.`;
+}
+
+/** Show the saved-spots line from localStorage (the "Open map →" button sits below it). */
 function renderSavedSpots() {
-  const saved = loadJSON('ph-saved-spots', []);
-  const list = document.getElementById('savedSpots');
-  if (saved.length === 0) {
-    list.innerHTML = '<li class="saved-empty">No saved spots yet — star a place on the Campus Map.</li>';
-    return;
-  }
-  list.innerHTML = saved.map((spot) => `<li class="saved-empty">${escapeHTML(spot.name)}</li>`).join('');
+  const message = savedSpotsMessage(loadJSON('ph-saved-spots', []));
+  document.getElementById('savedSpots').innerHTML = `<li class="saved-empty">${escapeHTML(message)}</li>`;
 }
 
 /* ---------- Start everything once the page is ready ---------- */
