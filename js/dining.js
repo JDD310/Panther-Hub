@@ -3,7 +3,7 @@
      ② Location cards with OPEN/CLOSED badge + live countdown
      ③ Favorite star (markup only for the MVP)
      ④ Weekly hours table built from data/dining.json
-     ① Filter bar listeners are wired as placeholders (FINAL 02)
+     ① Filter bar: search + meal + open-now, combined in applyFilters()
    Requires common.js to be loaded first.
    ===================================================================== */
 
@@ -59,9 +59,25 @@ function cardHTML(location) {
     </div>`;
 }
 
-/** Render every card from the loaded JSON. */
-function renderCards() {
-  document.getElementById('diningCards').innerHTML = locations.map(cardHTML).join('');
+/**
+ * Render the given locations as cards, or the empty state when none match.
+ * @param {object[]} list - the (already filtered) locations to show
+ */
+function renderCards(list) {
+  const container = document.getElementById('diningCards');
+  if (list.length === 0) {
+    container.innerHTML = `
+      <div class="col-12">
+        <div class="saved-empty d-flex flex-wrap align-items-center gap-3">
+          <span>No dining spots match your filters.</span>
+          <button type="button" class="btn btn-outline-dark clear-filters-btn" id="clearFilters">
+            <i class="bi bi-x-circle" aria-hidden="true"></i> Clear filters
+          </button>
+        </div>
+      </div>`;
+    return;
+  }
+  container.innerHTML = list.map(cardHTML).join('');
   updateStatuses();
 }
 
@@ -157,38 +173,122 @@ function initHoursSelector() {
   renderHoursTable(select.value);
 }
 
-/* ---------- ① Filter bar (placeholder) ---------- */
+/* ---------- ① Filter bar ---------- */
+
+// Ids of the cards currently on screen; null until the first render
+let renderedIds = null;
 
 /**
- * Listen to the filter controls now so the page is event-driven.
- * Actual filtering (search + meal + open-now combined) is FINAL 02 (PH-19).
+ * Does a location match the search text? Checks name, kind, and keywords
+ * so "coffee" finds Starbucks and "grill" finds The Hill Grill.
+ * @param {object} location
+ * @param {string} query - already trimmed + lowercased
  */
-function initFilterPlaceholders() {
-  const note = document.getElementById('filterNote');
-  const showComingSoon = () => {
-    note.textContent = 'Filtering is coming in the next release — all locations are shown for now.';
-  };
-  document.getElementById('diningSearch').addEventListener('input', showComingSoon);
-  document.getElementById('mealFilter').addEventListener('change', showComingSoon);
-  document.getElementById('openNow').addEventListener('change', showComingSoon);
+function matchesSearch(location, query) {
+  if (!query) return true;
+  const haystack = [location.name, location.kind, ...(location.keywords || [])].join(' ').toLowerCase();
+  return haystack.includes(query);
+}
+
+/**
+ * Does a location serve this meal today? "Today" matches the "Today: …"
+ * line on each card, so users can see why a card matched.
+ * @param {object} location
+ * @param {string} meal - '' means All meals
+ * @param {Date} now
+ */
+function servesMealToday(location, meal, now) {
+  if (!meal) return true;
+  const blocks = location.hours[DAY_KEYS[now.getDay()]] || [];
+  return blocks.some((b) => b.meal === meal);
+}
+
+/**
+ * Read all three controls, filter the full `locations` list, and re-render.
+ * Skips the re-render when the same cards would come back (e.g. the minute
+ * tick), so keyboard focus on a card isn't lost; statuses still refresh.
+ * @param {{announce?: boolean}} [options] - announce=false skips the live-region update (first load)
+ */
+function applyFilters({ announce = true } = {}) {
+  if (locations.length === 0) return; // data not loaded (or failed) — leave the message alone
+
+  const query = document.getElementById('diningSearch').value.trim().toLowerCase();
+  const meal = document.getElementById('mealFilter').value;
+  const openOnly = document.getElementById('openNow').checked;
+  const now = new Date();
+
+  const matches = locations.filter((loc) =>
+    matchesSearch(loc, query)
+    && servesMealToday(loc, meal, now)
+    && (!openOnly || isOpenNow(loc, now).open));
+
+  const ids = matches.map((loc) => loc.id).join('|');
+  if (ids === renderedIds) {
+    updateStatuses();
+  } else {
+    renderCards(matches);
+    renderedIds = ids;
+  }
+
+  // #filterNote is the only aria-live region, so each change is announced once
+  if (announce) {
+    const total = locations.length;
+    let message;
+    if (matches.length === 0) message = 'No dining spots match your filters.';
+    else if (matches.length === total) message = `Showing all ${total} dining spots.`;
+    else message = `Showing ${matches.length} of ${total} dining spots.`;
+    document.getElementById('filterNote').textContent = message;
+  }
+}
+
+/** Reset every control, show all cards again, and put focus back on the search box. */
+function clearFilters() {
+  document.getElementById('diningFilters').reset(); // search → '', meal → All meals, open-now → off
+  applyFilters();
+  document.getElementById('diningSearch').focus();
+}
+
+/** Wire the filter controls; every change funnels through applyFilters(). */
+function initFilters() {
+  // input fires on every keystroke (and when the search "x" clears the box)
+  document.getElementById('diningSearch').addEventListener('input', () => applyFilters());
+  // change fires once a new option / checkbox state is committed
+  document.getElementById('mealFilter').addEventListener('change', () => applyFilters());
+  document.getElementById('openNow').addEventListener('change', () => applyFilters());
   // Stop the form from reloading the page if someone presses Enter in the search box
   document.getElementById('diningFilters').addEventListener('submit', (event) => event.preventDefault());
+  // The Clear button is re-created with each empty state, so listen on the container instead
+  document.getElementById('diningCards').addEventListener('click', (event) => {
+    if (event.target.closest('#clearFilters')) clearFilters();
+  });
+}
+
+/**
+ * Minute tick: with "Open now" on, places can open or close as time passes,
+ * so re-run the filters; otherwise just refresh the pills and countdowns.
+ */
+function onMinuteTick() {
+  if (document.getElementById('openNow').checked) {
+    applyFilters();
+  } else {
+    updateStatuses();
+  }
 }
 
 /* ---------- Start ---------- */
 
 /** Load dining.json, then build the cards, table, and timers. */
 async function initDining() {
-  initFilterPlaceholders();
+  initFilters();
   try {
     const data = await fetchJSON('data/dining.json');
     locations = data.locations;
     if (data.lastVerified) {
       document.getElementById('lastVerified').textContent = `Last verified ${data.lastVerified}.`;
     }
-    renderCards();
+    applyFilters({ announce: false }); // first render honors any values the browser restored
     initHoursSelector();
-    setInterval(updateStatuses, 60 * 1000); // countdowns refresh every minute
+    setInterval(onMinuteTick, 60 * 1000); // countdowns (and open-now results) refresh every minute
   } catch (err) {
     console.error('Could not load dining.json:', err);
     document.getElementById('diningCards').innerHTML =
