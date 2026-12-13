@@ -140,7 +140,8 @@ PAGES.forEach((page) => {
     assert.match(brand, /<img class="logo-mark" src="img\/logo\.svg" alt="" width="40" height="40">/,
       'the brand link should hold the decorative logo <img>');
     assert.match(brand, /Panther Hub/, 'the brand link should keep its text');
-    assert.match(html, /<link rel="icon" href="img\/logo\.svg" type="image\/svg\+xml">/, 'missing the SVG favicon');
+    assert.match(html, /<link rel="icon" href="img\/favicon-32\.png" type="image\/png" sizes="32x32">\s*<link rel="icon" href="img\/logo\.svg" type="image\/svg\+xml">/,
+      'missing the PNG favicon followed by the SVG one');
     assert.match(html, /<link rel="apple-touch-icon" href="img\/apple-touch-icon\.png">/, 'missing the iOS home-screen icon');
   });
 });

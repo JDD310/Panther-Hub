@@ -370,8 +370,7 @@ body {
 .card-photo {
   height: 140px;
 }
-.card-photo img,
-.detail-photo img {
+.card-photo img {
   display: block;
   width: 100%;
   height: 100%;
@@ -477,11 +476,26 @@ body {
 }
 
 /* Photo of the selected place in the detail panel (frame styles shared with .card-photo);
-   map.js hides it for places without a photo. Full width on phones (section 7). */
+   map.js hides it for places without a photo. It sits beside the text at every width
+   (a narrower thumbnail on phones, section 7), so the text never drops below it.
+   Shown whole, never cropped: its height follows the photo's own shape (the img's
+   width/height attributes reserve that space before it loads). Some photos' licenses
+   (e.g. the library's, CC BY-NC-ND) don't allow cropping. */
 .detail-photo {
   width: 180px;
-  height: 120px;
   flex-shrink: 0;
+}
+.detail-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* The text column takes the rest of the row; min-width: 0 lets long words wrap
+   instead of pushing the row wider than the card */
+.detail-text {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 /* Save spot star (inline SVG): sits on the text baseline like a Bootstrap Icons <i>.
@@ -547,8 +561,11 @@ body {
   .hub-map {
     height: 300px;
   }
+  /* A thumbnail beside the text: shorter than the text column, so selecting a place with a
+     photo makes the panel (and the results list below it) move by at most the line or two
+     the narrower text rewraps into, not by the photo's full height */
   .detail-photo {
-    width: 100%;
+    width: 80px;
   }
   .hero-card {
     flex-direction: column;

@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Campus Map · Panther Hub</title>
   <meta name="description" content="Interactive LaGrange College campus map with buildings, dining, and study spots.">
+  <link rel="icon" href="img/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="img/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 
@@ -60,13 +61,17 @@
         <!-- ③ Leaflet map container: needs an explicit height (set in styles.css) -->
         <div id="map" class="hub-map" role="region" aria-label="Interactive campus map"></div>
 
-        <!-- ④ Detail panel: filled by map.js when a pin or list item is selected -->
-        <section id="detailPanel" class="card hub-card" aria-labelledby="detailName" aria-live="polite">
-          <div class="card-body d-flex flex-wrap gap-3">
+        <!-- ④ Detail panel: filled by map.js when a pin or list item is selected.
+             The photo and the text sit side by side at every width (styles.css), so a photo
+             adds little or no height and the results list below it on phones barely moves. -->
+        <section id="detailPanel" class="card hub-card" aria-labelledby="detailName">
+          <div class="card-body d-flex align-items-start gap-3">
             <!-- Photo of the selected place: map.js fills it from locations.json, and keeps it
-                 hidden (no empty placeholder box) for places without a photo -->
+                 hidden (no empty placeholder box) for places without a photo. It sits outside the
+                 aria-live text so a screen reader announces the place's name first, not the alt text. -->
             <div id="detailPhoto" class="detail-photo" hidden></div>
-            <div class="flex-grow-1 d-flex flex-column gap-2">
+            <!-- aria-live: the name, details, and the Save spot label are read out when they change -->
+            <div class="detail-text d-flex flex-column gap-2" aria-live="polite">
               <h2 id="detailName" class="h5 mb-0">Select a place</h2>
               <p id="detailMeta" class="small text-body-secondary mb-0">Pick a pin on the map or a result in the list.</p>
               <p id="detailDesc" class="mb-0"></p>

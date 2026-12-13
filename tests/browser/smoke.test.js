@@ -489,14 +489,14 @@ const clickChip = (page, category) =>
 // The header logo (loaded, not a broken image; decorative alt="") and the favicon link
 const LOGO_STATE = `(() => {
   const img = document.querySelector('.navbar-brand img.logo-mark');
-  const icon = document.querySelector('link[rel="icon"]');
   return {
     loaded: !!img && img.complete && img.naturalWidth > 0,
     alt: img ? img.getAttribute('alt') : null,
-    favicon: icon ? icon.getAttribute('href') : null,
+    favicons: [...document.querySelectorAll('link[rel="icon"]')].map((link) => link.getAttribute('href')),
   };
 })()`;
-const LOGO_OK = { loaded: true, alt: '', favicon: 'img/logo.svg' };
+// PNG first for browsers without SVG favicons; browsers that support SVG prefer the SVG
+const LOGO_OK = { loaded: true, alt: '', favicons: ['img/favicon-32.png', 'img/logo.svg'] };
 
 // Dining cards that show a photo frame, with the photo's alt text (null: an empty frame)
 const CARD_PHOTOS = `[...document.querySelectorAll('#diningCards article[data-id]')]
@@ -511,6 +511,27 @@ const DETAIL_PHOTO = `(() => {
   const frame = document.getElementById('detailPhoto');
   const img = frame.querySelector('img');
   return { shown: getComputedStyle(frame).display !== 'none', alt: img ? img.getAttribute('alt') : null };
+})()`;
+
+// Which parts of the detail panel are inside its aria-live region: the text should be, the
+// photo should not (or its alt text would be read before the place's name)
+const DETAIL_LIVE = `({
+  photo: !!document.getElementById('detailPhoto').closest('[aria-live]'),
+  name: !!document.getElementById('detailName').closest('[aria-live]'),
+  saveSpot: !!document.getElementById('saveSpot').closest('[aria-live]'),
+})`;
+
+// The selected place's photo: loaded, beside the text column (not above it), and its height
+// next to the text column's
+const DETAIL_LAYOUT = `(() => {
+  const photo = document.getElementById('detailPhoto').getBoundingClientRect();
+  const text = document.querySelector('#detailPanel .detail-text').getBoundingClientRect();
+  const img = document.querySelector('#detailPhoto img');
+  return {
+    loaded: !!img && img.complete && img.naturalWidth > 0,
+    besideText: text.left >= photo.right && Math.abs(text.top - photo.top) < 1,
+    notTallerThanText: photo.height <= text.height,
+  };
 })()`;
 
 /** What DETAIL_PHOTO should be for a place: its photo, or no frame at all when it has none. */
@@ -897,6 +918,28 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
         await clickPlace(page, place.id);
         assert.deepEqual(await page.evaluate(DETAIL_PHOTO), detailPhotoFor(place), `${place.name}: detail photo`);
       }
+    });
+
+    await checkSubtest('map.html: a detail photo loads beside the text and stays out of the live region', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      assert.deepEqual(await page.evaluate(DETAIL_LIVE), { photo: false, name: true, saveSpot: true },
+        'the name, details and Save spot are announced; the photo is not (its alt would come first)');
+      const withPhoto = places.find((p) => p.image);
+      if (!withPhoto) return; // no place has a photo yet, so there is no layout to check
+      // Desktop, then a phone, where the panel sits above the results list
+      for (const [width, height] of [[1280, 900], [390, 844]]) {
+        await page.setWindowSize(width, height);
+        await clickPlace(page, withPhoto.id);
+        const layout = await page.waitFor(DETAIL_LAYOUT, (l) => l.loaded);
+        assert.ok(layout.loaded, `${width}px: the ${withPhoto.name} photo loads`);
+        assert.ok(layout.besideText, `${width}px: the photo sits beside the text, not above it`);
+        if (width < 576) {
+          // A thumbnail no taller than the text: picking a place with a photo doesn't push the
+          // results list down by the photo's height
+          assert.ok(layout.notTallerThanText, `${width}px: the thumbnail is no taller than the text beside it`);
+        }
+      }
+      await page.setWindowSize(1280, 900);
     });
 
     await checkSubtest('map.html: search + category chips filter the list and pins together, Clear filters', 'map.html', async (page) => {

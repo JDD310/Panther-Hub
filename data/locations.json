@@ -10,7 +10,11 @@
       "lat": 33.0412,
       "lng": -85.0312,
       "area": "Library",
-      "description": "Quiet floors, plenty of outlets, printing, and group study rooms you can reserve."
+      "description": "Quiet floors, plenty of outlets, printing, and group study rooms you can reserve.",
+      "image": "img/lewis-library.jpg",
+      "alt": "Corner of the Frank & Laura Lewis Library: its name in metal letters above tall glass windows, with potted hydrangeas and a wooden bench",
+      "width": 360,
+      "height": 478
     },
     {
       "id": "pitts",

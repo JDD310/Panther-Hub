@@ -54,14 +54,30 @@ tests/browser/      headless-Chrome smoke test
 
 ## Images and credits
 
-- **Logo and favicon** (`img/logo.svg`): a white paw print on the site's red, drawn for this project; it is not a LaGrange College logo. The same SVG is the favicon; `img/apple-touch-icon.png` (180×180) is a square copy of it for iOS home screens. In the header the logo has `alt=""`, because the link text next to it already says "Panther Hub".
-- **Location photos:** none yet, so the dining cards and the map's detail panel show no photo frame at all (no empty placeholder box). To add one:
-  1. Use your own photo or one whose license allows it, and put it in `img/` (e.g. `img/pitts.jpg`).
-  2. Compress it to 200 KB or less (about 800 px wide is plenty). `tests/data.test.js` fails on any file in `img/` over 200 KB.
-  3. In its entry in `data/dining.json` or `data/locations.json`, set `image` (the path), `alt` (what the photo shows, e.g. "Pitts Dining Hall serving line"), and `width` / `height` (the photo's size in pixels, so the page doesn't shift while it loads). The data tests check all four.
-  4. Credit it in the list below: file, what it shows, who took it, and the license (with a link) if it isn't yours.
+- **Logo and favicon** (`img/logo.svg`): a white paw print on the site's red, drawn for this project; it is not a LaGrange College logo. The same SVG is the favicon, with `img/favicon-32.png` (32×32) for browsers that can't show SVG favicons. `img/apple-touch-icon.png` (180×180) is a square copy for iOS home screens. In the header the logo has `alt=""`, because the link text next to it already says "Panther Hub".
+- **Location photos:** only places with a photo get a photo frame; the others show none (no empty placeholder box). On the map the photo sits beside the place's details and is shown whole, never cropped. On dining cards it is cropped to fill a 140px-tall frame, so don't use a photo there whose license forbids changes (a "NoDerivs"/ND license).
 
-Photo credits: none yet.
+### Photo credits
+
+| File | Shows | Credit and license | Changes |
+| --- | --- | --- | --- |
+| `img/lewis-library.jpg` (map: Campus Library) | Corner entrance of the Frank & Laura Lewis Library, LaGrange College, with the building's name above the windows | "[LaGrange College Library](https://www.flickr.com/photos/25893203@N07/3589433572)" by McCain Library @ Erskine College and Seminary (Flickr: erskinelibrary), May 2009, licensed [CC BY-NC-ND 2.0](https://creativecommons.org/licenses/by-nc-nd/2.0/) | Scaled down from 771×1024 to 360×478 and re-compressed; metadata removed. Not cropped or edited. |
+
+The NonCommercial (NC) term fits this site: a student project with no ads or sales. If Panther Hub ever became commercial, this photo would have to come out.
+
+### Places without a photo yet
+
+No openly licensed photo was found for these, so they have none. Use your own photo, or ask the owner for permission and credit it above:
+
+- **Pitts Dining Hall, The Hill Grill & Bistro, Starbucks:** no openly licensed photos found (searched Wikimedia Commons, Openverse and Flickr). The dining site's [Pitts Dining Hall page](https://lagrange.mydininghub.com/LocationsAndMenus/PittsDiningHall) has a photo, but it is "© Aramark" with no reuse license, so using it needs Aramark's permission. The college's [Where to eat](https://lagrange.edu/ADMISSIONS/VISIT%20LAGRANGE/Where%20to%20eat.html) page is another place to ask.
+- **The other map places** (Main Academic Building, Science Building, Main Quad, Residence Hall, Athletic Complex, West Lot) are still placeholders (Jira PH-6). A photo can only be matched to them once they name real buildings.
+
+### Adding a photo
+
+1. Use your own photo or one whose license allows it, and put it in `img/` (e.g. `img/pitts.jpg`).
+2. Compress it to 200 KB or less (about 800 px wide is plenty) and remove its metadata (camera details, GPS location). `tests/data.test.js` fails on any file in `img/` over 200 KB.
+3. In its entry in `data/dining.json` or `data/locations.json`, set `image` (the path), `alt` (what the photo shows), and `width` / `height` (the photo's size in pixels, so the page doesn't shift while it loads). The data tests check all four. The three dining spots are in both files: set the fields in both for the photo to show on the Dining page and on the map.
+4. Credit it in the table above: file, what it shows, who took it, and the license (with a link) if it isn't yours.
 
 ## Run locally
 
@@ -86,7 +102,7 @@ node --test "tests/browser/*.test.js"   # loads each page in headless Chrome
 - **Unit tests** (`tests/common.test.js`) cover the shared helpers in `js/common.js`: countdown text, 12-hour times, open/closed status (including overnight blocks and both daylight-saving changes, with the time zone pinned to America/New_York), localStorage fallbacks, and the dark/light theme choice (saved choice, else the device setting). `tests/map.test.js` covers the Campus Map's filter logic (which places a search + category shows) and its chip markup.
 - **Data checks** (`tests/data.test.js`) make sure `data/*.json` has valid times, unique ids, map coordinates near campus, and complete photo fields (file in `img/`, alt text, width and height), and that every file in `img/` is 200 KB or less.
 - **Page checks** (`tests/pages.test.js`) catch broken links, missing ids that the scripts look up, unlabeled controls, unpinned CDN versions, dark-only button classes (`btn-dark`, `btn-outline-dark`; use `btn-hub` / `btn-outline-hub`), any `<img>` (in a page or built by a script) without alt, width and height, and a missing header logo or favicon.
-- **Smoke test** (`tests/browser/smoke.test.js`) opens all three pages in headless Chrome and fails on any JavaScript error or missing file. On each page it checks that the header logo loads; dining cards and the map's detail panel must show a photo frame exactly for the places that have a photo, with its alt text. On the Dining page it also types in the search box and uses the meal filter, "Open now only", and Clear filters. On the Campus Map it checks that every category chip with several searches shows the same places in the list and on the map, tries Clear filters and the detail panel, and makes quick back-to-back filter changes to check that the map still zooms to fit the listed pins. At desktop width (900, 768 and 600px tall) it checks that the results list scrolls on its own and that clicking a pin, or opening a `?spot=` link, scrolls the list so that place is visible in the list and in the window; on the taller windows the page itself doesn't move. Last, it turns on dark mode, checks that the other pages open dark, and checks that their buttons, pills, and stars keep at least 4.5:1 contrast. It needs Chrome installed (set `CHROME_PATH` if it isn't found) and an internet connection for the CDN files; if a CDN file fails to load, the page is reloaded up to twice before the test fails.
+- **Smoke test** (`tests/browser/smoke.test.js`) opens all three pages in headless Chrome and fails on any JavaScript error or missing file. On each page it checks that the header logo loads; dining cards and the map's detail panel must show a photo frame exactly for the places that have a photo, with its alt text. A map photo must load, sit beside the place's details (on desktop and on a phone, where it must be no taller than the text), and stay outside the panel's aria-live text, so a screen reader reads the place's name, not the photo's alt, first. On the Dining page it also types in the search box and uses the meal filter, "Open now only", and Clear filters. On the Campus Map it checks that every category chip with several searches shows the same places in the list and on the map, tries Clear filters and the detail panel, and makes quick back-to-back filter changes to check that the map still zooms to fit the listed pins. At desktop width (900, 768 and 600px tall) it checks that the results list scrolls on its own and that clicking a pin, or opening a `?spot=` link, scrolls the list so that place is visible in the list and in the window; on the taller windows the page itself doesn't move. Last, it turns on dark mode, checks that the other pages open dark, and checks that their buttons, pills, and stars keep at least 4.5:1 contrast. It needs Chrome installed (set `CHROME_PATH` if it isn't found) and an internet connection for the CDN files; if a CDN file fails to load, the page is reloaded up to twice before the test fails.
 
 To run the fast tests on your staged changes before every commit, turn on the pre-commit hook once:
 
@@ -101,4 +117,4 @@ GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request
 - Replace placeholder hours in `data/dining.json` with verified hours (Jira PH-5)
 - Replace placeholder places and coordinates in `data/locations.json` (Jira PH-6)
 - Set the real quick-link URLs in `index.html` (Jira PH-11)
-- Add photos of the dining locations and key map places, with credits (Jira PH-26; see "Images and credits")
+- Add photos of the three dining spots (no openly licensed ones exist) and of the map places once PH-6 names real buildings, with credits (Jira PH-26; see "Places without a photo yet")
