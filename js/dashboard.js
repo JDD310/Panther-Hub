@@ -105,7 +105,7 @@ function showWeatherError() {
   document.getElementById('weatherBody').innerHTML = `
     <div class="d-flex flex-column align-items-start gap-2">
       <p class="mb-0"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Weather unavailable right now.</p>
-      <button type="button" id="weatherRetry" class="btn btn-outline-dark btn-sm">Retry</button>
+      <button type="button" id="weatherRetry" class="btn btn-outline-hub btn-sm">Retry</button>
     </div>`;
   // Retry click → run the request again
   document.getElementById('weatherRetry').addEventListener('click', loadWeather);

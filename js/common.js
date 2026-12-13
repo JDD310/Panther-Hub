@@ -6,7 +6,10 @@
      3. Time formatting helpers
      4. Dining hours logic (isOpenNow / nextChange) — used by the
         Dashboard AND the Dining page so the rules live in one place
-     5. Shared page setup (footer year, dark-mode placeholder)
+     5. Theme (dark mode): saved choice or OS setting, applied on load
+     6. Shared page setup (footer year, dark-mode toggle)
+   Loaded in <head> on every page (so the theme is set before anything is
+   drawn); the page scripts load at the end of <body> and use these helpers.
    ===================================================================== */
 
 /* ---------- 1. Data loading ---------- */
@@ -28,7 +31,7 @@ async function fetchJSON(url) {
 
 /* ---------- 2. localStorage helpers ----------
    Wrapped in try/catch because storage can be blocked (private mode, etc.).
-   Used for dining favorites and saved spots now; the theme preference later. */
+   Used for dining favorites, saved spots, and the theme preference. */
 
 /**
  * Read a JSON value from localStorage.
@@ -202,7 +205,75 @@ function escapeHTML(str) {
   return div.innerHTML;
 }
 
-/* ---------- 5. Shared page setup ---------- */
+/* ---------- 5. Theme (dark mode) ----------
+   Bootstrap 5.3 switches its colors with <html data-bs-theme="dark">, and
+   styles.css switches the --ph-* variables on the same attribute.
+   common.js loads in <head>, so the theme below is applied before the page
+   is drawn: a dark-mode reload never flashes white first. */
+
+/** localStorage key for the user's choice: 'dark' or 'light' (missing = no choice yet). */
+const THEME_KEY = 'ph-theme';
+/** Media query for the OS/browser dark-mode setting. */
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+/**
+ * The theme the user picked on this page, kept in memory as well as in localStorage:
+ * if storage is blocked, an OS theme change or a back/forward restore must not undo the pick.
+ * @type {('dark'|'light'|null)}
+ */
+let pickedTheme = null;
+
+/**
+ * Decide which theme to show: a saved choice wins, otherwise follow the OS setting.
+ * @param {any} saved - the value stored under THEME_KEY; anything but 'dark'/'light' counts as no choice
+ * @param {boolean} prefersDark - does the OS/browser ask for dark mode?
+ * @returns {'dark'|'light'}
+ */
+function resolveTheme(saved, prefersDark) {
+  if (saved === 'dark' || saved === 'light') return saved;
+  return prefersDark ? 'dark' : 'light';
+}
+
+/**
+ * Does the OS/browser ask for dark mode? False when it can't tell (no matchMedia).
+ * @returns {boolean}
+ */
+function prefersDarkScheme() {
+  return typeof matchMedia === 'function' && matchMedia(DARK_QUERY).matches;
+}
+
+/**
+ * The theme to show right now: the saved choice (or, when storage can't be read,
+ * the choice made on this page), else the OS setting.
+ * @returns {'dark'|'light'}
+ */
+function currentTheme() {
+  return resolveTheme(loadJSON(THEME_KEY, pickedTheme), prefersDarkScheme());
+}
+
+/**
+ * Switch the page to a theme by setting data-bs-theme on <html>.
+ * @param {'dark'|'light'} theme
+ */
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-bs-theme', theme);
+}
+
+/**
+ * Flip between light and dark and remember the choice for every page.
+ * @returns {'dark'|'light'} the new theme
+ */
+function toggleTheme() {
+  const next = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  pickedTheme = next;
+  saveJSON(THEME_KEY, next);
+  return next;
+}
+
+// Runs as soon as common.js loads (in <head>, before the body exists)
+applyTheme(currentTheme());
+
+/* ---------- 6. Shared page setup ---------- */
 
 /** Put the current year into every .js-year element in the footer. */
 function setFooterYear() {
@@ -212,17 +283,40 @@ function setFooterYear() {
 }
 
 /**
- * Dark-mode toggle — PLACEHOLDER.
- * The click handler is attached now so the button is event-driven;
- * the real theme switch + saved preference is FINAL 07 (PH-24).
+ * Make the header toggle match the page's theme: pressed with a sun icon
+ * in dark mode, not pressed with a moon icon in light mode.
+ * @param {HTMLElement} button - #themeToggle
  */
+function syncThemeToggle(button) {
+  const dark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+  button.setAttribute('aria-pressed', String(dark));
+  button.querySelector('.bi').className = `bi ${dark ? 'bi-sun' : 'bi-moon'}`;
+}
+
+/** Wire the header dark-mode button (#themeToggle) on every page. */
 function initThemeToggle() {
   const button = document.getElementById('themeToggle');
   if (!button) return;
+  syncThemeToggle(button);
+
+  // Click → flip the theme and save it, so the other pages and reloads use it too
   button.addEventListener('click', () => {
-    // TODO (PH-24): flip <html data-bs-theme>, swap moon/sun icon, saveJSON('ph-theme', …)
-    console.info('Dark mode is coming in the Final release.');
+    toggleTheme();
+    syncThemeToggle(button);
   });
+
+  /** Re-read the theme (saved or picked choice, else OS) and update the page and button. */
+  const refresh = () => {
+    applyTheme(currentTheme());
+    syncThemeToggle(button);
+  };
+  // OS setting changed while the page is open → follow it, unless the user has picked a theme
+  if (typeof matchMedia === 'function') {
+    matchMedia(DARK_QUERY).addEventListener('change', refresh);
+  }
+  // Back/Forward can restore a page from the back/forward cache without re-running this file,
+  // so re-read the saved theme in case it was changed on another page meanwhile
+  window.addEventListener('pageshow', refresh);
 }
 
 // Run shared setup once the page's HTML has been parsed

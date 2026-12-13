@@ -143,7 +143,7 @@ function renderList(list) {
       <li>
         <div class="saved-empty d-flex flex-wrap align-items-center gap-3">
           <span>No places match your search and category.</span>
-          <button type="button" class="btn btn-outline-dark clear-filters-btn" id="clearFilters">
+          <button type="button" class="btn btn-outline-hub clear-filters-btn" id="clearFilters">
             <i class="bi bi-x-circle" aria-hidden="true"></i> Clear filters
           </button>
         </div>
