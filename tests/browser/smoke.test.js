@@ -612,6 +612,24 @@ const SAVED_CARD = `(() => {
 })()`;
 const SAVED_EMPTY_TEXT = 'No saved spots yet — star a place on the Campus Map.';
 
+/**
+ * Navigate the tab with `script` (e.g. "history.back()") and wait until it shows `file`
+ * and has finished loading. The navigation starts after evaluate() returns, and checks
+ * that land while the old page is going away are retried.
+ */
+async function navigate(page, script, file) {
+  await page.evaluate(`setTimeout(() => { ${script}; }, 0)`);
+  const reached = `location.pathname.endsWith(${JSON.stringify(`/${file}`)}) && document.readyState === 'complete'`;
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  for (;;) {
+    try {
+      if (await page.evaluate(reached)) return;
+    } catch { /* the old page's context was destroyed mid-check */ }
+    if (Date.now() >= deadline) return assert.fail(`the tab never finished loading ${file}`);
+    await wait(POLL_INTERVAL_MS);
+  }
+}
+
 /** OpenStreetMap directions to a place's coordinates, built here independently of map.js. */
 const osmDirections = (p) => `https://www.openstreetmap.org/directions?to=${p.lat}%2C${p.lng}`;
 
@@ -970,6 +988,23 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       await waitForMapToSettle(page);
       const metersOff = await page.evaluate(`map.getCenter().distanceTo([${other.lat}, ${other.lng}])`);
       assert.ok(metersOff < 1, `the map is centered on ${other.name} (${Math.round(metersOff)} m away)`);
+    });
+
+    // Back can restore the Dashboard from the back/forward cache without reloading it,
+    // so the card must refresh on "pageshow", not only on DOMContentLoaded
+    await checkSubtest('index.html: "My saved spots" is up to date after Back from the map', 'index.html', async (page) => {
+      await expectEventually(page, `${SAVED_CARD}.links.length`, 1, `${other.name} is listed`);
+      await page.evaluate('window.notReloaded = true'); // survives only a bfcache restore
+      await navigate(page, "location.href = 'map.html'", 'map.html');
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      await clickPlace(page, other.id);
+      await page.evaluate("document.getElementById('saveSpot').click()"); // un-save it
+      await navigate(page, 'history.back()', 'index.html');
+      if (!(await page.evaluate('window.notReloaded === true'))) {
+        t.diagnostic('Back reloaded the Dashboard instead of restoring it from the bfcache');
+      }
+      await expectEventually(page, SAVED_CARD, { links: [], text: SAVED_EMPTY_TEXT },
+        `after un-saving ${other.name} on the map, Back shows the empty state`);
     });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.

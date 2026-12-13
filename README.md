@@ -31,7 +31,7 @@ dining.html         Dining
 map.html            Campus Map
 css/styles.css      theme variables, components, responsive rules
 js/common.js        shared fetch, localStorage, and dining hours logic
-js/dashboard.js     clock, weather API, dining-now
+js/dashboard.js     clock, weather API, dining-now, saved spots
 js/dining.js        dining cards, countdowns, filters, weekly hours table
 js/map.js           Leaflet map, markers, list, detail panel, search + category filters
 data/dining.json    dining hours (placeholder — verify before submitting)

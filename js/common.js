@@ -28,7 +28,7 @@ async function fetchJSON(url) {
 
 /* ---------- 2. localStorage helpers ----------
    Wrapped in try/catch because storage can be blocked (private mode, etc.).
-   Used for dining favorites now; saved spots and the theme preference later. */
+   Used for dining favorites and saved spots now; the theme preference later. */
 
 /**
  * Read a JSON value from localStorage.

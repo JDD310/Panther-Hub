@@ -287,4 +287,10 @@ document.addEventListener('DOMContentLoaded', () => {
   loadWeather();
   loadDiningNow();
   loadSavedSpots();
+
+  // Back/Forward can restore this page from memory (bfcache) without reloading it,
+  // so DOMContentLoaded doesn't fire again: re-read the spots saved on the map meanwhile
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) loadSavedSpots();
+  });
 });
