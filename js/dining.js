@@ -7,7 +7,8 @@
    Requires common.js to be loaded first.
    ===================================================================== */
 
-let locations = [];
+// null until dining.json loads, so a loaded-but-empty list can still show the empty state
+let locations = null;
 
 /* ---------- ② Location cards ---------- */
 
@@ -175,18 +176,19 @@ function initHoursSelector() {
 
 /* ---------- ① Filter bar ---------- */
 
-// Ids of the cards currently on screen; null until the first render
+// Ids of the cards currently on screen, and the day they were rendered for; null until the first render
 let renderedIds = null;
+let renderedDay = null;
 
 /**
- * Does a location match the search text? Checks name, kind, and keywords
- * so "coffee" finds Starbucks and "grill" finds The Hill Grill.
+ * Does a location match the search text? Checks name + kind only (per the
+ * ticket), e.g. "coffee" matches Starbucks' kind and "grill" The Hill Grill's name.
  * @param {object} location
  * @param {string} query - already trimmed + lowercased
  */
 function matchesSearch(location, query) {
   if (!query) return true;
-  const haystack = [location.name, location.kind, ...(location.keywords || [])].join(' ').toLowerCase();
+  const haystack = `${location.name} ${location.kind}`.toLowerCase();
   return haystack.includes(query);
 }
 
@@ -204,13 +206,54 @@ function servesMealToday(location, meal, now) {
 }
 
 /**
- * Read all three controls, filter the full `locations` list, and re-render.
- * Skips the re-render when the same cards would come back (e.g. the minute
- * tick), so keyboard focus on a card isn't lost; statuses still refresh.
- * @param {{announce?: boolean}} [options] - announce=false skips the live-region update (first load)
+ * Remember which card control has keyboard focus, so a re-render can put it back.
+ * @returns {{id: string|null, index: number}|null} null when focus isn't inside #diningCards
  */
-function applyFilters({ announce = true } = {}) {
-  if (locations.length === 0) return; // data not loaded (or failed) — leave the message alone
+function captureCardFocus() {
+  const active = document.activeElement;
+  const container = document.getElementById('diningCards');
+  if (!active || !container.contains(active)) return null;
+  const card = active.closest('article[data-id]');
+  if (!card) return { id: null, index: -1 }; // e.g. the empty state's Clear button
+  const controls = [...card.querySelectorAll('button, a[href], input, select')];
+  return { id: card.dataset.id, index: controls.indexOf(active) };
+}
+
+/**
+ * After a re-render, refocus the same control on the same card, or move focus
+ * to Search if that card (or control) is gone, so focus never drops to <body>.
+ * @param {{id: string|null, index: number}|null} saved - from captureCardFocus()
+ */
+function restoreCardFocus(saved) {
+  if (!saved) return;
+  const card = saved.id
+    ? [...document.querySelectorAll('#diningCards article[data-id]')].find((a) => a.dataset.id === saved.id)
+    : null;
+  const control = card ? card.querySelectorAll('button, a[href], input, select')[saved.index] : null;
+  (control || document.getElementById('diningSearch')).focus();
+}
+
+/**
+ * Write the result count to #filterNote, but only when the text changes:
+ * reassigning identical text can make screen readers repeat it.
+ * @param {string} message
+ */
+function setFilterNote(message) {
+  const note = document.getElementById('filterNote');
+  if (note.textContent !== message) note.textContent = message;
+}
+
+/**
+ * Read all three controls, filter the full `locations` list, and re-render.
+ * Skips the re-render when the same cards would come back for the same day
+ * (e.g. the minute tick), so keyboard focus on a card isn't lost; statuses
+ * still refresh. A new day re-renders so "Today:" text stays current.
+ * @param {{announce?: boolean, fromTick?: boolean}} [options]
+ *   announce=false skips the live-region update (first load);
+ *   fromTick=true only announces when the set of visible cards changed
+ */
+function applyFilters({ announce = true, fromTick = false } = {}) {
+  if (locations === null) return; // data not loaded (or failed) — leave the message alone
 
   const query = document.getElementById('diningSearch').value.trim().toLowerCase();
   const meal = document.getElementById('mealFilter').value;
@@ -223,21 +266,26 @@ function applyFilters({ announce = true } = {}) {
     && (!openOnly || isOpenNow(loc, now).open));
 
   const ids = matches.map((loc) => loc.id).join('|');
-  if (ids === renderedIds) {
+  const day = now.getDay();
+  const setChanged = ids !== renderedIds;
+  if (!setChanged && day === renderedDay) {
     updateStatuses();
   } else {
+    const savedFocus = captureCardFocus();
     renderCards(matches);
+    restoreCardFocus(savedFocus);
     renderedIds = ids;
+    renderedDay = day;
   }
 
-  // #filterNote is the only aria-live region, so each change is announced once
-  if (announce) {
+  // #filterNote is the only aria-live region, so each change is announced once.
+  // The empty-state box already says "No dining spots match…", so the note just gives the count.
+  if (announce && (setChanged || !fromTick)) {
     const total = locations.length;
-    let message;
-    if (matches.length === 0) message = 'No dining spots match your filters.';
-    else if (matches.length === total) message = `Showing all ${total} dining spots.`;
-    else message = `Showing ${matches.length} of ${total} dining spots.`;
-    document.getElementById('filterNote').textContent = message;
+    const message = matches.length === total && total > 0
+      ? `Showing all ${total} dining spots.`
+      : `Showing ${matches.length} of ${total} dining spots.`;
+    setFilterNote(message);
   }
 }
 
@@ -265,11 +313,13 @@ function initFilters() {
 
 /**
  * Minute tick: with "Open now" on, places can open or close as time passes,
- * so re-run the filters; otherwise just refresh the pills and countdowns.
+ * and past midnight the meal filter and "Today:" text refer to a new day, so
+ * re-run the filters (announcing only if the visible cards changed);
+ * otherwise just refresh the pills and countdowns.
  */
 function onMinuteTick() {
-  if (document.getElementById('openNow').checked) {
-    applyFilters();
+  if (document.getElementById('openNow').checked || new Date().getDay() !== renderedDay) {
+    applyFilters({ fromTick: true });
   } else {
     updateStatuses();
   }
