@@ -56,12 +56,13 @@
     <!-- ① Filter bar: search + meal + open-now combine in applyFilters() (dining.js); #filterNote announces the result count -->
     <form id="diningFilters" class="filter-bar mb-4" role="search" aria-label="Filter dining locations">
       <div class="row g-3 align-items-end">
-        <div class="col-12 col-md-6">
+        <div class="col-12 col-md-5">
           <label for="diningSearch" class="form-label fw-semibold">Search</label>
           <input id="diningSearch" type="search" class="form-control" placeholder="e.g. coffee, grill">
         </div>
         <!-- Phones: one control per row (side by side, "Open now only" wrapped onto two lines);
-             from sm up Meal and the switch share a row, and from md all three do -->
+             from sm up Meal and the switch share a row, and from md all three do. The switch gets
+             4 of the 12 columns there: in 3 its label wrapped at 768px with a wider font. -->
         <div class="col-12 col-sm-6 col-md-3">
           <label for="mealFilter" class="form-label fw-semibold">Meal</label>
           <select id="mealFilter" class="form-select">
@@ -72,7 +73,7 @@
             <option>Brunch</option>
           </select>
         </div>
-        <div class="col-12 col-sm-6 col-md-3">
+        <div class="col-12 col-sm-6 col-md-4">
           <div class="form-check form-switch open-now-switch">
             <input class="form-check-input" type="checkbox" role="switch" id="openNow">
             <label class="form-check-label fw-semibold" for="openNow">Open now only</label>
