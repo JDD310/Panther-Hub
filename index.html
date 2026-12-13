@@ -77,9 +77,10 @@
       <div class="col-12 col-md-6 col-lg-4">
         <section class="card hub-card h-100" aria-labelledby="weatherTitle">
           <div class="card-body d-flex flex-column gap-3">
-            <div class="d-flex justify-content-between align-items-start">
-              <h2 id="weatherTitle" class="h5 mb-0">Weather · LaGrange, GA</h2>
-              <a class="small text-body-secondary" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
+            <div class="d-flex justify-content-between align-items-center">
+              <!-- tabindex="-1": dashboard.js moves focus here after Retry, while the Retry button is replaced -->
+              <h2 id="weatherTitle" class="h5 mb-0" tabindex="-1">Weather · LaGrange, GA</h2>
+              <a class="small text-body-secondary source-link" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo<span class="visually-hidden"> (opens in new tab)</span></a>
             </div>
             <!-- dashboard.js swaps this container between loading / data / error states -->
             <div id="weatherBody" aria-live="polite">
@@ -128,11 +129,12 @@
           <div class="card-body d-flex flex-column gap-3">
             <h2 id="linksTitle" class="h5 mb-0">Quick links</h2>
             <!-- TODO (PH-11): confirm each URL with the college before the MVP deadline -->
+            <!-- Each link says "(opens in new tab)" to screen readers, like the map's Directions link -->
             <div class="quick-links">
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-person-badge" aria-hidden="true"></i>Student portal</a>
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-book" aria-hidden="true"></i>Library</a>
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-shield-check" aria-hidden="true"></i>Campus safety</a>
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-calendar3" aria-hidden="true"></i>Academic calendar</a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-person-badge" aria-hidden="true"></i>Student portal<span class="visually-hidden"> (opens in new tab)</span></a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-book" aria-hidden="true"></i>Library<span class="visually-hidden"> (opens in new tab)</span></a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-shield-check" aria-hidden="true"></i>Campus safety<span class="visually-hidden"> (opens in new tab)</span></a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-calendar3" aria-hidden="true"></i>Academic calendar<span class="visually-hidden"> (opens in new tab)</span></a>
             </div>
           </div>
         </section>

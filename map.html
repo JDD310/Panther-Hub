@@ -55,7 +55,42 @@
     </div>
 
     <div class="row g-4">
-      <!-- Map column: comes FIRST on phones (order-1), moves right on desktop (order-lg-2) -->
+      <!-- Sidebar: search, category chips, results list. First in the HTML so Tab reaches the
+           search before the map pins (it is the left column on desktop); on phones order-2 still
+           shows it below the map. On desktop .map-sidebar ends it inside the window and the list
+           scrolls inside it, so the map stays in view (styles.css) -->
+      <aside class="col-12 col-lg-4 order-2 order-lg-1 map-sidebar" aria-label="Location search and list">
+
+        <!-- ① Search + category chips: map.js filters the results list AND the map pins together;
+             #filterNote announces the result count -->
+        <div class="filter-bar mb-3" role="search" aria-label="Filter campus places">
+          <label for="placeSearch" class="form-label fw-semibold">Search places</label>
+          <input id="placeSearch" type="search" class="form-control mb-3" placeholder="e.g. library, quad">
+          <fieldset>
+            <legend class="form-label fw-semibold fs-6">Category</legend>
+            <div id="categoryChips" class="d-flex flex-wrap gap-2">
+              <!-- One chip per category; aria-pressed shows which one is active -->
+              <button type="button" class="chip" aria-pressed="true" data-category="All">All</button>
+              <button type="button" class="chip" aria-pressed="false" data-category="Dining">Dining</button>
+              <button type="button" class="chip" aria-pressed="false" data-category="Study">Study</button>
+              <button type="button" class="chip" aria-pressed="false" data-category="Academic">Academic</button>
+              <button type="button" class="chip" aria-pressed="false" data-category="Housing">Housing</button>
+              <button type="button" class="chip" aria-pressed="false" data-category="Athletics">Athletics</button>
+              <button type="button" class="chip" aria-pressed="false" data-category="Parking">Parking</button>
+            </div>
+          </fieldset>
+          <p id="filterNote" class="small text-body-secondary mt-3 mb-0" aria-live="polite"></p>
+        </div>
+
+        <!-- ② Results list: each item is a real <button> so it works with Tab + Enter.
+             No aria-live here: #filterNote announces result changes, so nothing is read twice. -->
+        <h2 class="h5">Results (<span id="resultCount">0</span>)</h2>
+        <ul id="placeList" class="place-list list-unstyled d-flex flex-column gap-2 mb-0">
+          <li class="text-body-secondary">Loading places…</li>
+        </ul>
+      </aside>
+
+      <!-- Map column: shown FIRST on phones (order-1), on the right on desktop (order-lg-2) -->
       <div class="col-12 col-lg-8 order-1 order-lg-2 d-flex flex-column gap-4">
 
         <!-- ③ Leaflet map container: needs an explicit height (set in styles.css) -->
@@ -103,39 +138,6 @@
           </div>
         </section>
       </div>
-
-      <!-- Sidebar: search, category chips, results list. On desktop .map-sidebar ends it inside the
-           window and the list scrolls inside it, so the map stays in view (styles.css) -->
-      <aside class="col-12 col-lg-4 order-2 order-lg-1 map-sidebar" aria-label="Location search and list">
-
-        <!-- ① Search + category chips: map.js filters the results list AND the map pins together;
-             #filterNote announces the result count -->
-        <div class="filter-bar mb-3" role="search" aria-label="Filter campus places">
-          <label for="placeSearch" class="form-label fw-semibold">Search places</label>
-          <input id="placeSearch" type="search" class="form-control mb-3" placeholder="e.g. library, quad">
-          <fieldset>
-            <legend class="form-label fw-semibold fs-6">Category</legend>
-            <div id="categoryChips" class="d-flex flex-wrap gap-2">
-              <!-- One chip per category; aria-pressed shows which one is active -->
-              <button type="button" class="chip" aria-pressed="true" data-category="All">All</button>
-              <button type="button" class="chip" aria-pressed="false" data-category="Dining">Dining</button>
-              <button type="button" class="chip" aria-pressed="false" data-category="Study">Study</button>
-              <button type="button" class="chip" aria-pressed="false" data-category="Academic">Academic</button>
-              <button type="button" class="chip" aria-pressed="false" data-category="Housing">Housing</button>
-              <button type="button" class="chip" aria-pressed="false" data-category="Athletics">Athletics</button>
-              <button type="button" class="chip" aria-pressed="false" data-category="Parking">Parking</button>
-            </div>
-          </fieldset>
-          <p id="filterNote" class="small text-body-secondary mt-3 mb-0" aria-live="polite"></p>
-        </div>
-
-        <!-- ② Results list: each item is a real <button> so it works with Tab + Enter.
-             No aria-live here: #filterNote announces result changes, so nothing is read twice. -->
-        <h2 class="h5">Results (<span id="resultCount">0</span>)</h2>
-        <ul id="placeList" class="place-list list-unstyled d-flex flex-column gap-2 mb-0">
-          <li class="text-body-secondary">Loading places…</li>
-        </ul>
-      </aside>
     </div>
   </main>
 

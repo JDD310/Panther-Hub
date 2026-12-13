@@ -101,8 +101,10 @@
           <select id="hoursLocation" class="form-select form-select-sm"></select>
         </div>
       </div>
-      <!-- .table-responsive lets the table scroll sideways on phones instead of breaking the layout -->
-      <div class="table-responsive hub-table">
+      <!-- .table-responsive lets the table scroll sideways on phones instead of breaking the layout.
+           tabindex="0" lets keyboard users focus it and scroll it with the arrow keys; role="region" +
+           the caption give that stop a name ("<location> — hours subject to change") -->
+      <div class="table-responsive hub-table" tabindex="0" role="region" aria-labelledby="hoursCaption">
         <table class="table mb-0">
           <caption id="hoursCaption" class="px-3">Loading…</caption>
           <thead id="hoursHead"></thead>

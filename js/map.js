@@ -5,6 +5,8 @@
      ④ Detail panel for the selected place: Save spot (localStorage) + Directions link
      ① Search box + category chips: filter the list AND the pins in applyFilters()
      map.html?spot=<id> (the Dashboard's saved-spot links) opens with that place selected
+   Pins answer Enter and Space like the list buttons, and every map movement skips its
+   animation when the OS asks for reduced motion (common.js → prefersReducedMotion).
    Requires Leaflet (global L) and common.js to be loaded first.
    ===================================================================== */
 
@@ -30,13 +32,16 @@ function pinNumber(id) {
 
 /**
  * Build a numbered teardrop pin as a Leaflet divIcon (styled in styles.css).
+ * The number is aria-hidden: Leaflet makes the pin a role="button", and a visible "7"
+ * would become its whole accessible name; hidden, the name falls back to the marker's
+ * title (the place name), the same name its list button has.
  * @param {number} n - number shown in the pin (matches the list)
  * @param {boolean} active - filled style for the selected place
  */
 function pinIcon(n, active) {
   return L.divIcon({
     className: '', // drop Leaflet's default white square
-    html: `<div class="map-pin${active ? ' is-active' : ''}"><span>${n}</span></div>`,
+    html: `<div class="map-pin${active ? ' is-active' : ''}"><span aria-hidden="true">${n}</span></div>`,
     iconSize: [32, 32],
     iconAnchor: [16, 32],  // tip of the pin sits on the coordinate
     popupAnchor: [0, -30],
@@ -49,7 +54,11 @@ function pinIcon(n, active) {
  * @param {{lat:number,lng:number}} center
  */
 function initMap(center) {
-  map = L.map('map').setView([center.lat, center.lng], 16);
+  // Reduced motion: no zoom/fade animations, even for the user's own +/- and wheel zooms.
+  // Leaflet reads these once, so map moves made by this file also pass animate (see animateMap)
+  const still = prefersReducedMotion();
+  map = L.map('map', { zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still })
+    .setView([center.lat, center.lng], 16);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -63,6 +72,26 @@ function initMap(center) {
   map.on('zoomend', () => {
     if (pendingFit) scheduleFit();
   });
+
+  // Leaflet makes each pin a focusable role="button", but Enter only opens its popup (no
+  // click) and Space does nothing, so a keyboard user couldn't select a place from the map.
+  // Enter or Space on a focused pin → the same selection as clicking it.
+  map.getContainer().addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const id = Object.keys(markers).find((key) => markers[key].getElement() === event.target);
+    if (!id) return;
+    event.preventDefault(); // no page scroll on Space; selectPlace() opens the popup itself
+    selectPlace(id, { fromMap: true });
+  });
+}
+
+/**
+ * Should this map move animate? Not when the OS asks for reduced motion: the view
+ * then jumps straight to the new place instead of gliding or zooming there.
+ * @returns {boolean}
+ */
+function animateMap() {
+  return !prefersReducedMotion();
 }
 
 /**
@@ -126,7 +155,7 @@ function runPendingFit() {
   if (!pendingFit || zoomAnimating()) return;
   const bounds = L.latLngBounds(pendingFit.map((p) => [p.lat, p.lng]));
   pendingFit = null;
-  map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
+  map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17, animate: animateMap() });
 }
 
 /* ---------- ② Results list ---------- */
@@ -255,7 +284,8 @@ function selectPlace(id, options = {}) {
   // action wins.)
   if (!options.fromMap) {
     pendingFit = null;
-    map.flyTo([place.lat, place.lng], 17, { duration: 0.6 });
+    if (animateMap()) map.flyTo([place.lat, place.lng], 17, { duration: 0.6 });
+    else map.setView([place.lat, place.lng], 17, { animate: false }); // reduced motion: jump there
   }
   markers[id].openPopup();
 

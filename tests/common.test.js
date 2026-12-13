@@ -1,7 +1,7 @@
 /* =====================================================================
    common.test.js — unit tests for the shared helpers in js/common.js
    (time formatting, open/closed logic, countdown text, storage, escaping,
-   the dark/light theme choice)
+   the dark/light theme choice, the reduced-motion setting)
    Run: node --test "tests/*.test.js"
    ===================================================================== */
 
@@ -355,4 +355,12 @@ test('with storage blocked, the pick survives OS changes and pageshow for this p
   assert.deepEqual(state(), LIGHT, 'an OS change does not undo the pick');
   page('window').dispatch('pageshow', { persisted: true });
   assert.deepEqual(state(), LIGHT, 'nor does pageshow');
+});
+
+test('prefersReducedMotion follows the OS "reduce motion" setting', () => {
+  const reduced = (options) => loadBrowserScripts(['js/common.js'], options)('prefersReducedMotion()');
+  assert.equal(reduced({}), false, 'no matchMedia (can\'t tell): animate as usual');
+  assert.equal(reduced({ matchMedia: fakeMatchMedia(false) }), false, 'OS has no preference');
+  assert.equal(reduced({ matchMedia: fakeMatchMedia(false, { reducedMotion: true }) }), true, 'OS asks for reduced motion');
+  assert.equal(reduced({ matchMedia: fakeMatchMedia(true, { reducedMotion: true }) }), true, 'independent of the dark-mode setting');
 });

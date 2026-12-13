@@ -10,6 +10,7 @@
         photoHTML, photoCreditHTML)
      5. Theme (dark mode): saved choice or OS setting, applied on load
      6. Shared page setup (footer year, dark-mode toggle)
+     7. Reduced motion (prefersReducedMotion), read by map.js before it animates
    Loaded in <head> on every page (so the theme is set before anything is
    drawn); the page scripts load at the end of <body> and use these helpers.
    ===================================================================== */
@@ -375,3 +376,21 @@ document.addEventListener('DOMContentLoaded', () => {
   setFooterYear();
   initThemeToggle();
 });
+
+/* ---------- 7. Reduced motion ----------
+   People who get dizzy or distracted by movement can turn on "reduce motion" in their
+   OS. CSS handles its own animations (styles.css, section 8); scripts that animate
+   from JavaScript (the map's flyTo and zooms) ask this first. */
+
+/** Media query for the OS/browser "reduce motion" setting. */
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+/**
+ * Does the OS/browser ask for less motion? Read at the moment of each animation (not
+ * once on load), so changing the setting takes effect without a reload.
+ * False when it can't tell (no matchMedia).
+ * @returns {boolean}
+ */
+function prefersReducedMotion() {
+  return typeof matchMedia === 'function' && matchMedia(REDUCED_MOTION_QUERY).matches;
+}

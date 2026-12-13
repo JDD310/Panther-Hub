@@ -62,16 +62,20 @@ function fakeRoot() {
 }
 
 /**
- * A matchMedia() that reports the OS dark-mode setting.
- * Call .setDark(bool) on it to simulate the user changing the OS setting: like a
+ * A matchMedia() that reports the OS dark-mode and reduced-motion settings.
+ * Call .setDark(bool) on it to simulate the user changing the OS theme: like a
  * browser, it updates `matches` and fires every "change" listener.
  * @param {boolean} dark - does the fake OS ask for dark mode?
+ * @param {{reducedMotion?: boolean}} [options] - does it ask for reduced motion? (default no)
  */
-function fakeMatchMedia(dark) {
+function fakeMatchMedia(dark, { reducedMotion = false } = {}) {
   let osDark = dark;
   const listeners = [];
   const matchMedia = (query) => {
     const isDarkQuery = query === '(prefers-color-scheme: dark)';
+    if (query === '(prefers-reduced-motion: reduce)') {
+      return { matches: reducedMotion, addEventListener() {} };
+    }
     return {
       get matches() { return isDarkQuery && osDark; },
       addEventListener: (type, fn) => { if (type === 'change' && isDarkQuery) listeners.push(fn); },

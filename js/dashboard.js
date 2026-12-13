@@ -107,8 +107,20 @@ function showWeatherError() {
       <p class="mb-0"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Weather unavailable right now.</p>
       <button type="button" id="weatherRetry" class="btn btn-outline-hub btn-sm">Retry</button>
     </div>`;
-  // Retry click → run the request again
-  document.getElementById('weatherRetry').addEventListener('click', loadWeather);
+  // Retry click (or Enter/Space) → run the request again
+  document.getElementById('weatherRetry').addEventListener('click', retryWeather);
+}
+
+/**
+ * Run the weather request again from the Retry button. The loading state removes the
+ * button, which would drop keyboard focus to the top of the page, so focus moves to the
+ * card's heading meanwhile, and back onto the new Retry button if the request fails again.
+ */
+async function retryWeather() {
+  document.getElementById('weatherTitle').focus();
+  await loadWeather();
+  const retry = document.getElementById('weatherRetry');
+  if (retry) retry.focus();
 }
 
 /**
