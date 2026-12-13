@@ -44,7 +44,7 @@ js/common.js        shared fetch, localStorage, dining hours logic, and dark mod
 js/dashboard.js     clock, weather API, dining-now, saved spots
 js/dining.js        dining cards, countdowns, filters, weekly hours table
 js/map.js           Leaflet map, markers, list, detail panel, search + category filters
-data/dining.json    dining hours (placeholder — verify before submitting)
+data/dining.json    dining hours (semester hours from the 2025–26 Student Handbook; see lastVerified)
 data/locations.json map places (placeholder — verify before submitting)
 img/                logo + favicon (logo.svg), iOS home-screen icon, location photos
 docs/wireframes/    wireframe PDF
@@ -130,7 +130,6 @@ GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request
 
 ## Known TODOs before MVP submission
 
-- Replace placeholder hours in `data/dining.json` with verified hours (Jira PH-5)
 - Replace placeholder places and coordinates in `data/locations.json` (Jira PH-6)
 - Set the real quick-link URLs in `index.html` (Jira PH-11)
 - Add photos of the three dining spots (no openly licensed ones exist) and of the map places once PH-6 names real buildings, with credits (Jira PH-26; see "Places without a photo yet")
