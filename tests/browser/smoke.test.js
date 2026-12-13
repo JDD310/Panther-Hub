@@ -1,7 +1,8 @@
 /* =====================================================================
    smoke.test.js — loads each page in headless Chrome and checks that it
    renders with no JavaScript errors and no broken same-site requests,
-   then exercises the dining filters (search, meal, open now, Clear).
+   then exercises the dining filters (search, meal, open now, Clear) and
+   the map filters (search + category chips on the list and pins, Clear).
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
@@ -427,6 +428,58 @@ function pickSearchWord(locations, field) {
   return null;
 }
 
+/* ---------- Map-filter helpers ---------- */
+
+// Ids of the result buttons, in list order
+const LIST_IDS = "[...document.querySelectorAll('#placeList .place-btn')].map((b) => b.dataset.id)";
+// Titles (place names) of the pins on the map; markers have no id, so the test maps names back to ids
+const PIN_TITLES = "[...document.querySelectorAll('#map .leaflet-marker-icon')].map((e) => e.title)";
+// Categories of the pressed chips (exactly one should be pressed)
+const PRESSED_CHIPS = "[...document.querySelectorAll('#categoryChips .chip[aria-pressed=\"true\"]')].map((c) => c.dataset.category)";
+const MAP_NOTE = "document.getElementById('filterNote').textContent";
+
+/** The #filterNote text map.js writes for `shown` of `total` places. */
+const mapNoteFor = (shown, total) => (shown === total
+  ? `Showing all ${total} places.`
+  : `Showing ${shown} of ${total} places.`);
+
+/**
+ * Ids of the places a search + category should show, worked out here from the data
+ * (name, category, area, description; case-insensitive), independently of map.js.
+ */
+function expectedPlaces(places, query, category) {
+  const q = query.trim().toLowerCase();
+  return places
+    .filter((p) => category === 'All' || p.category === category)
+    .filter((p) => !q || `${p.name} ${p.category} ${p.area} ${p.description}`.toLowerCase().includes(q))
+    .map((p) => p.id);
+}
+
+/** Replace the map search box's text by typing, so its "input" listener runs. */
+async function typePlaceSearch(page, text) {
+  await page.evaluate("(() => { const s = document.getElementById('placeSearch'); s.focus(); s.value = ''; })()");
+  // insertText('') would type nothing and fire no "input", so fire it by hand for an empty search
+  if (text) await page.insertText(text);
+  else await page.evaluate("document.getElementById('placeSearch').dispatchEvent(new Event('input', { bubbles: true }))");
+}
+
+/** Click the chip for a category. */
+const clickChip = (page, category) =>
+  page.evaluate(`document.querySelector('#categoryChips .chip[data-category=${JSON.stringify(category)}]').click()`);
+
+/** Click a place's result button (selects it and fills the detail panel). */
+const clickPlace = (page, id) =>
+  page.evaluate(`[...document.querySelectorAll('#placeList .place-btn')].find((b) => b.dataset.id === ${JSON.stringify(id)}).click()`);
+
+// What the detail panel and selection highlights show right now
+const DETAIL_STATE = `({
+  name: document.getElementById('detailName').textContent,
+  directionsDisabled: document.getElementById('directions').getAttribute('aria-disabled') === 'true'
+    && document.getElementById('directions').classList.contains('disabled'),
+  currentListIds: [...document.querySelectorAll('#placeList .place-btn[aria-current="true"]')].map((b) => b.dataset.id),
+  activePins: document.querySelectorAll('#map .map-pin.is-active').length,
+})`;
+
 /* ---------- The tests ---------- */
 
 const chromePath = findChrome();
@@ -540,6 +593,77 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       await expectEventually(page, "document.querySelectorAll('#map .leaflet-marker-icon').length",
         places.length, 'one map pin per place');
       await expectEventually(page, "document.getElementById('resultCount').textContent", String(places.length));
+    });
+
+    await checkSubtest('map.html: search + category chips filter the list and pins together, Clear filters', 'map.html', async (page) => {
+      const total = places.length;
+      const allIds = places.map((p) => p.id);
+      const idByName = new Map(places.map((p) => [p.name, p.id]));
+      const pinIds = async () => (await page.evaluate(PIN_TITLES)).map((t) => idByName.get(t) ?? t).sort();
+      await expectEventually(page, LIST_IDS, allIds, 'every place is listed before filtering');
+      assert.deepEqual(await page.evaluate(PRESSED_CHIPS), ['All'], '"All" is pressed by default');
+      const categories = await page.evaluate("[...document.querySelectorAll('#categoryChips .chip')].map((c) => c.dataset.category)");
+
+      // Searches drawn from each field of the data (so they keep working when locations.json changes),
+      // plus no search and a search that matches nothing
+      const firstWord = (text) => text.split(/[^A-Za-z]+/).find((w) => w.length >= 4);
+      const queries = ['', firstWord(places[0].name).toUpperCase(), firstWord(places[1 % total].area),
+        firstWord(places[2 % total].description), 'zzzz no such place'];
+
+      // Done when: list and pins always show the same set, for every combination of search + category
+      for (const category of categories) {
+        await clickChip(page, category);
+        for (const query of queries) {
+          await typePlaceSearch(page, query);
+          const expected = expectedPlaces(places, query, category);
+          const label = `"${query}" + ${category}`;
+          await expectEventually(page, LIST_IDS, expected, `${label}: the list shows the matching places`);
+          assert.deepEqual(await pinIds(), [...expected].sort(), `${label}: the pins match the list`);
+          assert.deepEqual(await page.evaluate(PRESSED_CHIPS), [category], `${label}: only the "${category}" chip is pressed`);
+          assert.equal(await page.evaluate("document.getElementById('resultCount').textContent"),
+            String(expected.length), `${label}: Results (n) count`);
+          await expectEventually(page, MAP_NOTE, mapNoteFor(expected.length, total), `${label}: #filterNote count`);
+          assert.equal(await page.evaluate("!!document.querySelector('#placeList #clearFilters')"), expected.length === 0,
+            `${label}: the empty state (with Clear filters) shows only when nothing matches`);
+        }
+      }
+
+      // Clear filters resets search + chip, brings every place back, and focuses Search
+      await clickChip(page, categories[1]);
+      await typePlaceSearch(page, 'zzzz no such place');
+      await expectEventually(page, "!!document.querySelector('#placeList #clearFilters')", true, 'empty state shown');
+      await page.evaluate("document.getElementById('clearFilters').click()");
+      await expectEventually(page, LIST_IDS, allIds, 'Clear filters lists every place again');
+      assert.deepEqual(await pinIds(), [...allIds].sort(), 'Clear filters shows every pin again');
+      assert.deepEqual(await page.evaluate(`({
+        search: document.getElementById('placeSearch').value,
+        pressed: ${PRESSED_CHIPS},
+        focus: document.activeElement && document.activeElement.id,
+      })`), { search: '', pressed: ['All'], focus: 'placeSearch' },
+      'Clear filters empties Search, presses "All", and focuses Search');
+      await expectEventually(page, MAP_NOTE, mapNoteFor(total, total), '#filterNote says all are shown');
+
+      // A selected place that stays visible stays selected
+      const chosen = places[0];
+      await clickPlace(page, chosen.id);
+      await clickChip(page, chosen.category);
+      await expectEventually(page, LIST_IDS, expectedPlaces(places, '', chosen.category), 'filtered to its category');
+      assert.deepEqual(await page.evaluate(DETAIL_STATE),
+        { name: chosen.name, directionsDisabled: false, currentListIds: [chosen.id], activePins: 1 },
+        'a selected place that still matches keeps its detail panel and highlights');
+
+      // A selected place that gets filtered out clears the detail panel
+      const other = categories.find((c) => c !== 'All' && c !== chosen.category);
+      await clickChip(page, other);
+      await expectEventually(page, LIST_IDS, expectedPlaces(places, '', other), `filtered to ${other}`);
+      assert.deepEqual(await page.evaluate(DETAIL_STATE),
+        { name: 'Select a place', directionsDisabled: true, currentListIds: [], activePins: 0 },
+        'filtering out the selected place clears the detail panel and its highlight');
+
+      // ...and it is not still highlighted when it comes back
+      await clickChip(page, 'All');
+      await expectEventually(page, LIST_IDS, allIds, '"All" lists every place');
+      assert.deepEqual((await page.evaluate(DETAIL_STATE)).currentListIds, [], 'no stale highlight after it reappears');
     });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.

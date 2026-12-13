@@ -81,8 +81,9 @@
       <!-- Sidebar: search, category chips, results list -->
       <aside class="col-12 col-lg-4 order-2 order-lg-1" aria-label="Location search and list">
 
-        <!-- ① Search + category chips: markup in place; filtering is FINAL 04 (PH-21) -->
-        <div class="filter-bar mb-3">
+        <!-- ① Search + category chips: map.js filters the results list AND the map pins together;
+             #filterNote announces the result count -->
+        <div class="filter-bar mb-3" role="search" aria-label="Filter campus places">
           <label for="placeSearch" class="form-label fw-semibold">Search places</label>
           <input id="placeSearch" type="search" class="form-control mb-3" placeholder="e.g. library, quad">
           <fieldset>
@@ -98,9 +99,11 @@
               <button type="button" class="chip" aria-pressed="false" data-category="Parking">Parking</button>
             </div>
           </fieldset>
+          <p id="filterNote" class="small text-body-secondary mt-3 mb-0" aria-live="polite"></p>
         </div>
 
-        <!-- ② Results list: each item is a real <button> so it works with Tab + Enter -->
+        <!-- ② Results list: each item is a real <button> so it works with Tab + Enter.
+             No aria-live here: #filterNote announces result changes, so nothing is read twice. -->
         <h2 class="h5">Results (<span id="resultCount">0</span>)</h2>
         <ul id="placeList" class="list-unstyled d-flex flex-column gap-2 mb-0">
           <li class="text-body-secondary">Loading places…</li>
