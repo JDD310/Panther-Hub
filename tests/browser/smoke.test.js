@@ -1265,8 +1265,22 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
 
         await expectTouchTargets(page, file);
         if (file === 'dining.html') {
-          const label = await page.evaluate("document.querySelector('label[for=\"openNow\"]').getBoundingClientRect().height");
-          assert.ok(label >= 43.5, `the "Open now only" label is the switch's 44px target (${label}px)`);
+          // The label's tap area reaches 21px above and below its middle (44px in all), and
+          // tapping there toggles the switch
+          const hits = await page.evaluate(`(() => {
+            const label = document.querySelector('label[for="openNow"]');
+            const box = label.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const middle = box.top + box.height / 2;
+            return [middle - 21, middle + 21].map((y) => document.elementFromPoint(x, y) === label);
+          })()`);
+          assert.deepEqual(hits, [true, true], 'the "Open now only" label is a 44px-tall tap target');
+          await page.evaluate(`(() => {
+            const box = document.querySelector('label[for="openNow"]').getBoundingClientRect();
+            document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 - 21).click();
+          })()`);
+          assert.equal(await page.evaluate("document.getElementById('openNow').checked"), true,
+            'tapping the top edge of that area turns "Open now only" on');
         }
       });
     }

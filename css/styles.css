@@ -393,9 +393,9 @@ body {
 }
 
 /* ---------- 5. Dining ---------- */
-/* "Open now only": a larger switch (44×24) beside a label that is a full 44px tall, so the
-   row is easy to tap; the label toggles the switch too. Bootstrap's own float and negative
-   margin are reset because the row is laid out with flex. */
+/* "Open now only": a larger switch (44×24) beside its label, whose tap area is a full 44px
+   tall, so the row is easy to tap; the label toggles the switch too. Bootstrap's own float
+   and negative margin are reset because the row is laid out with flex. */
 .open-now-switch {
   display: flex;
   align-items: center;
@@ -410,10 +410,15 @@ body {
   height: 1.5rem;
   margin: 0;
 }
+/* The label stays one line tall; an invisible ::after stretches its tap area to 44px
+   (a click on it is a click on the label) without moving the text */
 .open-now-switch .form-check-label {
-  display: flex;
-  align-items: center;
-  min-height: var(--ph-touch);
+  position: relative;
+}
+.open-now-switch .form-check-label::after {
+  content: '';
+  position: absolute;
+  inset: calc((100% - var(--ph-touch)) / 2) 0;
 }
 
 /* Bootstrap's unchecked switch (25% black or white border and knob) is faint in both
