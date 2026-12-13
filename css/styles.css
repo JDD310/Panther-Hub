@@ -287,6 +287,12 @@ body {
   --bs-btn-color: var(--ph-fav);
 }
 
+/* When a re-sorted card is scrolled into view (toggleFavorite), stop short of the
+   viewport edge so its border and the star's focus ring aren't clipped */
+#diningCards .hub-card {
+  scroll-margin-block: 1rem;
+}
+
 .countdown {
   font-weight: 600;
   font-variant-numeric: tabular-nums;

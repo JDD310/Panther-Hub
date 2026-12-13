@@ -189,14 +189,17 @@ function toggleFavorite(button) {
 
   // Update this button first: if the order doesn't change, applyFilters() won't re-render it
   setFavButton(button, loc.name, favorites.has(id));
-  // Re-sort. announce=false because the count is unchanged; the star's new label and
-  // pressed state are the feedback, and focus follows the card via restoreCardFocus()
-  applyFilters({ announce: false });
+  // Re-sort. Usually only the order changes, and the star's new label and pressed state
+  // are the feedback (focus follows the card via restoreCardFocus()). But "Open now" and
+  // the meal filter are re-checked against the clock here, so if a place closed since the
+  // last tick the visible set changes too; onlyIfSetChanged announces just that case.
+  applyFilters({ onlyIfSetChanged: true });
 
-  // If the card moved, it was rebuilt; scroll its new star into view only as far as
-  // needed (restoreCardFocus() uses preventScroll, which is right for the tick, not here)
+  // If the card moved, it was rebuilt; scroll the whole card (not just the star) into
+  // view only as far as needed. restoreCardFocus() uses preventScroll, which suits the
+  // tick but not a click. The card's scroll-margin keeps it off the viewport edge.
   const moved = findFavButton(id);
-  if (moved && moved !== button) moved.scrollIntoView({ block: 'nearest' });
+  if (moved && moved !== button) moved.closest('article').scrollIntoView({ block: 'nearest' });
 }
 
 /** Load saved favorites and listen for star clicks. */
@@ -292,9 +295,12 @@ function initHoursSelector() {
 
 /* ---------- ① Filter bar ---------- */
 
-// Ids of the cards currently on screen (in display order, so a favorites re-sort
-// counts as a change), and the day they were rendered for; null until the first render
+// What's on screen, all null until the first render:
+//   renderedIds — card ids in display order, so a favorites re-sort triggers a re-render
+//   renderedSet — the same ids sorted, so only a change in WHICH cards show is announced
+//   renderedDay — the day the cards were built for ("Today:" text, meal filter)
 let renderedIds = null;
+let renderedSet = null;
 let renderedDay = null;
 
 /**
@@ -373,11 +379,12 @@ function setFilterNote(message) {
  * Skips the re-render when the same cards in the same order would come back for the same day
  * (e.g. the minute tick), so keyboard focus on a card isn't lost; statuses
  * still refresh. A new day re-renders so "Today:" text stays current.
- * @param {{announce?: boolean, fromTick?: boolean}} [options]
+ * @param {{announce?: boolean, onlyIfSetChanged?: boolean}} [options]
  *   announce=false skips the live-region update (first load);
- *   fromTick=true only announces when the set of visible cards changed
+ *   onlyIfSetChanged=true (minute tick, favorite toggle) announces only when the
+ *   set of visible cards changed, not when they were merely re-ordered
  */
-function applyFilters({ announce = true, fromTick = false } = {}) {
+function applyFilters({ announce = true, onlyIfSetChanged = false } = {}) {
   if (locations === null) return; // data not loaded (or failed) — leave the message alone
 
   const query = document.getElementById('diningSearch').value.trim().toLowerCase();
@@ -390,22 +397,25 @@ function applyFilters({ announce = true, fromTick = false } = {}) {
     && servesMealToday(loc, meal, now)
     && (!openOnly || isOpenNow(loc, now).open)));
 
-  const ids = matches.map((loc) => loc.id).join('|');
+  const ids = matches.map((loc) => loc.id);
+  const orderKey = ids.join('|');
+  const setKey = [...ids].sort().join('|');
   const day = now.getDay();
-  const setChanged = ids !== renderedIds;
-  if (!setChanged && day === renderedDay) {
+  const setChanged = setKey !== renderedSet;
+  if (orderKey === renderedIds && day === renderedDay) {
     updateStatuses();
   } else {
     const savedFocus = captureCardFocus();
     renderCards(matches);
     restoreCardFocus(savedFocus);
-    renderedIds = ids;
+    renderedIds = orderKey;
+    renderedSet = setKey;
     renderedDay = day;
   }
 
   // #filterNote is the only aria-live region, so each change is announced once.
   // The empty-state box already says "No dining spots match…", so the note just gives the count.
-  if (announce && (setChanged || !fromTick)) {
+  if (announce && (setChanged || !onlyIfSetChanged)) {
     const total = locations.length;
     const message = matches.length === total && total > 0
       ? `Showing all ${total} dining spots.`
@@ -446,7 +456,7 @@ function initFilters() {
  */
 function onMinuteTick() {
   if (document.getElementById('openNow').checked || new Date().getDay() !== renderedDay) {
-    applyFilters({ fromTick: true });
+    applyFilters({ onlyIfSetChanged: true });
   } else {
     updateStatuses();
   }
