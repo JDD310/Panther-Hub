@@ -1,0 +1,22 @@
+#!/bin/sh
+# Pre-commit hook: run the fast tests before every commit so broken code never gets committed.
+# Enable once per clone:   git config core.hooksPath .githooks
+# Skip in an emergency:    git commit --no-verify
+#
+# Runs the unit, data, and page checks (well under a second, no network).
+# The headless-Chrome smoke test runs in CI on every push and pull request.
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: Node.js not found; skipping tests (CI will still run them)." >&2
+  exit 0
+fi
+
+echo "pre-commit: running tests…"
+if ! node --test "tests/*.test.js" >/tmp/panther-hub-precommit.log 2>&1; then
+  sed -n '/failing tests:/,$p' /tmp/panther-hub-precommit.log >&2
+  echo "" >&2
+  echo "pre-commit: tests failed, commit blocked. Full log: /tmp/panther-hub-precommit.log" >&2
+  echo "pre-commit: fix the failures above (or use --no-verify to skip in an emergency)." >&2
+  exit 1
+fi
+echo "pre-commit: all tests passed."

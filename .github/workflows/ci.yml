@@ -1,0 +1,71 @@
+# CI for Panther Hub
+#  - Every pull request and every push to main runs the tests.
+#  - A push to main (i.e. a merged PR) deploys the site to GitHub Pages,
+#    but only if the tests pass, so a broken build never goes live.
+#
+# One-time repo setting for deploys: Settings → Pages → Build and deployment →
+# Source: "GitHub Actions".
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button, e.g. to redeploy by hand
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Unit, data, and page checks
+        run: node --test "tests/*.test.js"
+
+      - name: Browser smoke test (headless Chrome)
+        run: node --test "tests/browser/*.test.js"
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One deploy at a time; let an in-progress deploy finish instead of cancelling it.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      # Publish only tracked site files, without the test and CI tooling.
+      - name: Assemble site
+        run: |
+          mkdir _site
+          git archive HEAD | tar -x -C _site
+          rm -rf _site/.github _site/.githooks _site/tests
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5
