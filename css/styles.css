@@ -132,14 +132,6 @@ body {
   border-color: var(--ph-brand);
 }
 
-/* Hamburger button (phones): 44×44 touch target with the same 2px outline as the
-   dark-mode button; Bootstrap's is about 56×40 with a faint 15% border */
-.navbar-toggler {
-  min-width: var(--ph-touch);
-  min-height: var(--ph-touch);
-  border: 2px solid var(--ph-border);
-}
-
 .site-footer {
   border-top: 2px solid var(--ph-border) !important;
 }
@@ -155,6 +147,14 @@ body {
   justify-content: center;
   padding: 0;
   border-width: 2px;
+}
+
+/* Hamburger button (phones): 44×44 touch target with the same 2px outline as the
+   dark-mode button; Bootstrap's is about 56×40 with a faint 15% border */
+.navbar-toggler {
+  min-width: var(--ph-touch);
+  min-height: var(--ph-touch);
+  border: 2px solid var(--ph-border);
 }
 
 /* Theme-aware buttons: use these instead of .btn-dark / .btn-outline-dark.

@@ -7,16 +7,18 @@
    the map still fitting later filters), the desktop results list
    scrolling on its own to a selected pin's place (in view in the window
    at 900, 768 and 600px tall), Save spot, the Dashboard's
-   "My saved spots" card linking back to map.html?spot=<id>, the
-   dark-mode toggle (saved across pages, buttons still readable), and
-   accessibility (PH-27): the skip link and focus ring with the keyboard,
-   44px touch targets on phone and desktop widths, map pins and list
-   buttons with Enter/Space, focus after the weather Retry, and the map
-   jumping instead of gliding when the OS asks for reduced motion.
+   "My saved spots" card linking back to map.html?spot=<id>, and the
+   dark-mode toggle (saved across pages, buttons still readable).
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
    Run: node --test "tests/browser/*.test.js"
+
+   Accessibility (PH-27): the skip link and focus ring with the keyboard,
+   44px touch targets on phone and desktop widths, map pins and list
+   buttons with Enter/Space, focus after the weather Retry, and the map
+   jumping instead of gliding when the OS asks for reduced motion.
+
    Needs Google Chrome or Chromium. Set CHROME_PATH to point at it if it
    isn't found. Outside CI the test is skipped when Chrome is missing;
    in CI (CI=true) a missing Chrome is a failure.
@@ -710,42 +712,6 @@ async function expectReadable(page, selector, label) {
   assert.deepEqual(low, [], `${label}: below 4.5:1`);
 }
 
-/* ---------- Map results-list scrolling (desktop) ---------- */
-
-// Where the results list is scrolled, whether the selected button is fully inside both the
-// list's visible box and the window, and whether the page itself is scrolled
-const LIST_SCROLL_STATE = `(() => {
-  const list = document.getElementById('placeList');
-  const selected = list.querySelector('.place-btn[aria-current="true"]');
-  const box = list.getBoundingClientRect();
-  const sel = selected && selected.getBoundingClientRect();
-  return {
-    selectedId: selected ? selected.dataset.id : null,
-    selectedInView: !!sel && sel.top >= box.top && sel.bottom <= box.bottom
-      && sel.top >= 0 && sel.bottom <= window.innerHeight,
-    listScrolled: list.scrollTop > 0,
-    pageAtTop: window.scrollY === 0,
-  };
-})()`;
-
-// Desktop window sizes for the list checks. In the taller ones the whole sidebar fits in the
-// window with the page at the top; 600px is shorter than the sidebar's floor (styles.css).
-const MAP_WINDOWS = [
-  { width: 1280, height: 900, sidebarFits: true },
-  { width: 1366, height: 768, sidebarFits: true },
-  { width: 1280, height: 600, sidebarFits: false },
-];
-
-/**
- * Wait until the list state matches `expected`, ignoring pageAtTop when `expected` leaves it out
- * (on a short window the page may scroll a little to show the selected place).
- */
-async function expectListState(page, expected, message) {
-  const pick = (state) => Object.fromEntries(Object.keys(expected).map((k) => [k, state[k]]));
-  const actual = await page.waitFor(LIST_SCROLL_STATE, (state) => isDeepStrictEqual(pick(state), expected));
-  assert.deepEqual(pick(actual), expected, message);
-}
-
 /* ---------- Accessibility helpers (PH-27) ---------- */
 
 // The focused element: id (or tag + first class), and whether it shows the site's focus ring
@@ -781,6 +747,42 @@ async function expectTouchTargets(page, file) {
     const small = await page.waitFor(SMALL_TARGETS, (list) => list.length === 0);
     assert.deepEqual(small, [], `${file} at ${width}px: controls under 44×44 px`);
   }
+}
+
+/* ---------- Map results-list scrolling (desktop) ---------- */
+
+// Where the results list is scrolled, whether the selected button is fully inside both the
+// list's visible box and the window, and whether the page itself is scrolled
+const LIST_SCROLL_STATE = `(() => {
+  const list = document.getElementById('placeList');
+  const selected = list.querySelector('.place-btn[aria-current="true"]');
+  const box = list.getBoundingClientRect();
+  const sel = selected && selected.getBoundingClientRect();
+  return {
+    selectedId: selected ? selected.dataset.id : null,
+    selectedInView: !!sel && sel.top >= box.top && sel.bottom <= box.bottom
+      && sel.top >= 0 && sel.bottom <= window.innerHeight,
+    listScrolled: list.scrollTop > 0,
+    pageAtTop: window.scrollY === 0,
+  };
+})()`;
+
+// Desktop window sizes for the list checks. In the taller ones the whole sidebar fits in the
+// window with the page at the top; 600px is shorter than the sidebar's floor (styles.css).
+const MAP_WINDOWS = [
+  { width: 1280, height: 900, sidebarFits: true },
+  { width: 1366, height: 768, sidebarFits: true },
+  { width: 1280, height: 600, sidebarFits: false },
+];
+
+/**
+ * Wait until the list state matches `expected`, ignoring pageAtTop when `expected` leaves it out
+ * (on a short window the page may scroll a little to show the selected place).
+ */
+async function expectListState(page, expected, message) {
+  const pick = (state) => Object.fromEntries(Object.keys(expected).map((k) => [k, state[k]]));
+  const actual = await page.waitFor(LIST_SCROLL_STATE, (state) => isDeepStrictEqual(pick(state), expected));
+  assert.deepEqual(pick(actual), expected, message);
 }
 
 /* ---------- The tests ---------- */
