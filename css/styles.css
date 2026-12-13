@@ -82,19 +82,12 @@ body {
   border-bottom: 2px solid var(--ph-border) !important;
 }
 
-/* Square "PH" text mark (our own placeholder, not a college logo) until real branding lands (FINAL 09) */
+/* Paw-print logo (img/logo.svg, drawn for this project, not a college logo). The SVG
+   carries its own red square, so it looks the same in light and dark mode. */
 .logo-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  flex-shrink: 0;
   width: 40px;
   height: 40px;
-  border: 2px solid var(--ph-brand);
-  border-radius: var(--ph-radius-sm);
-  background: var(--ph-brand);
-  color: var(--ph-brand-contrast);
-  font-size: 0.8rem;
-  font-weight: 800;
 }
 
 /* Nav links styled as outlined pills; the active page is filled red, keeping the
@@ -372,19 +365,21 @@ body {
   border-width: 2px;
 }
 
-/* Photo area on each dining card; shows a placeholder until real photos exist */
+/* Photo frame on a dining card: only rendered for a location with a photo (dining.js).
+   The fixed height keeps every card's photo the same size, whatever the photo's shape;
+   object-fit crops it to fill the frame without stretching. The surface color shows
+   only while the photo loads. */
+.card-photo,
+.detail-photo {
+  background: var(--ph-surface-alt);
+}
 .card-photo {
   height: 140px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--ph-surface-alt);
   border-radius: var(--ph-radius-sm);
-  color: var(--ph-muted);
-  font-size: 2.5rem;
   overflow: hidden;
 }
 .card-photo img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -488,17 +483,39 @@ body {
   font-weight: 800;
 }
 
+/* Photo of the selected place in the detail panel (background shared with .card-photo);
+   map.js hides it for places without a photo. It sits beside the text at every width, so
+   the text never drops below it, and it is a fixed height no taller than that text (128px;
+   96px on phones, section 7), so a place with a photo makes the panel no taller except for
+   its credit line. That keeps the page from jumping when switching between places with and
+   without a photo.
+   Shown whole, never cropped, and with square corners (no border-radius, which would trim
+   them): the width follows the photo's own shape (the img's width/height attributes give
+   it before the photo loads), and a very wide photo is scaled down inside its frame
+   (object-fit: contain), not cut. Some photos' licenses (e.g. the library's, CC BY-NC-ND)
+   don't allow cropping. */
 .detail-photo {
-  width: 180px;
-  height: 120px;
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--ph-surface-alt);
-  border-radius: var(--ph-radius-sm);
-  font-size: 2rem;
-  color: var(--ph-muted);
+}
+.detail-photo img {
+  display: block;
+  width: auto;
+  height: 128px;
+  max-width: 240px;
+  object-fit: contain;
+}
+
+/* The text column takes the rest of the row; min-width: 0 lets long words wrap
+   instead of pushing the row wider than the card */
+.detail-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Photo credit under the photo row (map.js). Its links take the muted text color
+   (7:1 or better in both themes) and keep the underline that marks them as links. */
+.photo-credit a {
+  color: inherit;
 }
 
 /* Save spot star (inline SVG): sits on the text baseline like a Bootstrap Icons <i>.
@@ -574,8 +591,12 @@ body {
   .hub-map {
     height: 300px;
   }
-  .detail-photo {
-    width: 100%;
+  /* A smaller thumbnail beside the narrower text. The panel still changes height between
+     places (the credit line, the narrower text rewrapping, longer descriptions); map.js
+     keeps a tapped list button in place when it does (keepListButtonInPlace) */
+  .detail-photo img {
+    height: 96px;
+    max-width: 128px;
   }
   .hero-card {
     flex-direction: column;

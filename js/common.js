@@ -5,7 +5,9 @@
      2. localStorage helpers (loadJSON / saveJSON)
      3. Time formatting helpers
      4. Dining hours logic (isOpenNow / nextChange) — used by the
-        Dashboard AND the Dining page so the rules live in one place
+        Dashboard AND the Dining page so the rules live in one place;
+        also the HTML builders (status pill, escapeHTML/escapeAttr,
+        photoHTML, photoCreditHTML)
      5. Theme (dark mode): saved choice or OS setting, applied on load
      6. Shared page setup (footer year, dark-mode toggle)
    Loaded in <head> on every page (so the theme is set before anything is
@@ -203,6 +205,55 @@ function escapeHTML(str) {
   const div = document.createElement('div');
   div.textContent = str ?? '';
   return div.innerHTML;
+}
+
+/**
+ * Escape a value for a double-quoted attribute. escapeHTML() escapes text, which leaves
+ * " as is, so a quote in the data could otherwise end the attribute early.
+ * @param {*} value
+ * @returns {string}
+ */
+function escapeAttr(value) {
+  return escapeHTML(String(value ?? '')).replace(/"/g, '&quot;');
+}
+
+/**
+ * Build the <img> for a dining location or map place that has a photo in its JSON
+ * (`image`, `alt`, `width`, `height`), or '' when it has none, so a page shows no empty
+ * placeholder box. width/height let the browser reserve the photo's space before it loads
+ * (no layout shift). Dining cards crop the photo to their frame; the map shows it whole
+ * (styles.css). Used by dining.js and map.js.
+ * @param {{image?: string, alt?: string, width?: number, height?: number}} item
+ * @returns {string}
+ */
+function photoHTML(item) {
+  if (!item || !item.image) return '';
+  return `<img src="${escapeAttr(item.image)}" alt="${escapeAttr(item.alt)}" width="${escapeAttr(item.width)}" height="${escapeAttr(item.height)}" loading="lazy" decoding="async">`;
+}
+
+/**
+ * Build the credit line shown with a photo, from its JSON `credit`
+ * ({ author, title?, url?, license?, licenseUrl? }), e.g.
+ * Photo: "LaGrange College Library" by McCain Library…, CC BY-NC-ND 2.0
+ * The title links to the photo's page and the license to its text, which Creative Commons
+ * licenses ask for wherever the photo is shown. With no title it reads "Photo by <author>",
+ * the author linking to the page; with no license (your own photo) it ends after the author.
+ * Returns '' when there is no photo or no credit, so the caller can hide the line.
+ * @param {{image?: string, credit?: {author?: string, title?: string, url?: string, license?: string, licenseUrl?: string}}} item
+ * @returns {string}
+ */
+function photoCreditHTML(item) {
+  const credit = item && item.image ? item.credit : null;
+  if (!credit || !credit.author) return '';
+  // Only http(s) links: anything else (e.g. a "javascript:" URL) is shown as plain text
+  const link = (text, href) => (/^https?:\/\//.test(href || '')
+    ? `<a href="${escapeAttr(href)}">${escapeHTML(text)}</a>`
+    : escapeHTML(text));
+  const work = credit.title
+    ? `Photo: ${link(`“${credit.title}”`, credit.url)} by ${escapeHTML(credit.author)}`
+    : `Photo by ${link(credit.author, credit.url)}`;
+  const license = credit.license ? `, ${link(credit.license, credit.licenseUrl)}` : '';
+  return `${work}${license}`;
 }
 
 /* ---------- 5. Theme (dark mode) ----------

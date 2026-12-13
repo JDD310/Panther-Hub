@@ -28,10 +28,17 @@ function todaySummary(location) {
  * @param {object} location
  */
 function cardHTML(location) {
-  // Show the photo if the JSON has one; otherwise a placeholder icon (photos arrive in FINAL 09)
-  const photo = location.image
-    ? `<img src="${escapeHTML(location.image)}" alt="${escapeHTML(location.alt)}">`
-    : '<i class="bi bi-shop" aria-hidden="true"></i>';
+  // The photo frame appears only for a location with a photo in dining.json, so a card
+  // without one shows no empty placeholder box. The photo's credit (author, license),
+  // if dining.json gives one, goes right under it.
+  const image = photoHTML(location);
+  const credit = photoCreditHTML(location);
+  const photo = image
+    ? `<div>
+            <div class="card-photo">${image}</div>
+            ${credit ? `<p class="photo-credit small text-body-secondary mt-1 mb-0">${credit}</p>` : ''}
+          </div>`
+    : '';
   // Star state comes from `favorites` on every render (filters, re-sorts, minute tick)
   const fav = favState(location.name, favorites.has(location.id));
 
@@ -39,7 +46,7 @@ function cardHTML(location) {
     <div class="col-12 col-md-6 col-lg-4">
       <article class="card hub-card h-100" data-id="${escapeHTML(location.id)}">
         <div class="card-body d-flex flex-column gap-3">
-          <div class="card-photo">${photo}</div>
+          ${photo}
           <div class="d-flex justify-content-between align-items-start gap-2">
             <div>
               <h2 class="h5 mb-1">${escapeHTML(location.name)}</h2>
