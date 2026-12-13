@@ -255,6 +255,12 @@ body {
   margin: 0;
 }
 
+/* "Clear filters" button in the empty state meets the 44 px touch target */
+.clear-filters-btn {
+  min-height: var(--ph-touch);
+  border-width: 2px;
+}
+
 /* Photo area on each dining card; shows a placeholder until real photos exist */
 .card-photo {
   height: 140px;

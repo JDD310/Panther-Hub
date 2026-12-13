@@ -11,10 +11,10 @@ A three-page Campus Life Super App for LaGrange College students: check the weat
 | Page | Working now | Coming in the Final release |
 | --- | --- | --- |
 | **Dashboard** (`index.html`) | Greeting + live clock, Open-Meteo weather with 5-day forecast (loading/error/retry), "Dining right now" with live status, quick links | My saved spots, dark mode |
-| **Dining** (`dining.html`) | Location cards with OPEN/CLOSED badge + countdown, weekly hours table with location picker | Search / meal / open-now filters, favorites |
+| **Dining** (`dining.html`) | Location cards with OPEN/CLOSED badge + countdown, search / meal / open-now filters with result count and Clear filters, weekly hours table with location picker | Favorites |
 | **Campus Map** (`map.html`) | Leaflet + OpenStreetMap map, numbered pins, clickable results list, detail panel, Directions link | Search + category filtering, Save spot |
 
-The filter bars, star buttons, Save spot button, and dark-mode toggle are already in the markup with placeholder event listeners, so the planned features are visible on the page.
+The planned features are already visible on the page: the map search box and category chips have placeholder event listeners (chips toggle their pressed state but don't filter yet), the dark-mode toggle has a placeholder click listener, and the dining star buttons and the disabled Save spot button are markup only.
 
 ## Tech
 
@@ -32,7 +32,7 @@ map.html            Campus Map
 css/styles.css      theme variables, components, responsive rules
 js/common.js        shared fetch, localStorage, and dining hours logic
 js/dashboard.js     clock, weather API, dining-now
-js/dining.js        dining cards, countdowns, weekly hours table
+js/dining.js        dining cards, countdowns, filters, weekly hours table
 js/map.js           Leaflet map, markers, list, detail panel
 data/dining.json    dining hours (placeholder — verify before submitting)
 data/locations.json map places (placeholder — verify before submitting)
