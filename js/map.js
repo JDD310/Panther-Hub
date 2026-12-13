@@ -301,7 +301,11 @@ function updateSaveButton() {
   const saved = selectedId !== null && savedSpots.has(selectedId);
   button.disabled = selectedId === null;
   button.setAttribute('aria-pressed', String(saved));
-  document.getElementById('saveSpotText').textContent = saved ? 'Saved' : 'Save spot';
+  // The label is inside the aria-live detail panel: rewriting identical text on every
+  // selection can make screen readers read "Save spot" again, so only change it when it differs
+  const label = document.getElementById('saveSpotText');
+  const text = saved ? 'Saved' : 'Save spot';
+  if (label.textContent !== text) label.textContent = text;
 }
 
 /** Save or un-save the selected place, store the list, and update the button. */
