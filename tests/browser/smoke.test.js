@@ -7,8 +7,11 @@
    the map still fitting later filters), the desktop results list
    scrolling on its own to a selected pin's place (in view in the window
    at 900, 768 and 600px tall), Save spot, the Dashboard's
-   "My saved spots" card linking back to map.html?spot=<id>, and the
-   dark-mode toggle (saved across pages, buttons still readable).
+   "My saved spots" card linking back to map.html?spot=<id>, the layout
+   at phone, tablet and desktop widths (no sideways scroll, header in
+   line, card columns, phone menu, hours table, map above or beside the
+   list), and the dark-mode toggle (saved across pages, buttons still
+   readable).
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
@@ -730,6 +733,109 @@ async function expectListState(page, expected, message) {
   assert.deepEqual(pick(actual), expected, message);
 }
 
+/* ---------- Responsive layout (PH-28) ---------- */
+
+// The ticket's phone, tablet and desktop widths, plus 320px, the narrowest phone still in use.
+// `cols` is how many cards share a row in the Dashboard and Dining grids (1 → 2 → 3).
+const LAYOUT_WIDTHS = [
+  { width: 320, cols: 1, size: 'phone' },
+  { width: 375, cols: 1, size: 'phone' },
+  { width: 768, cols: 2, size: 'tablet' },
+  { width: 1280, cols: 3, size: 'desktop' },
+];
+const LAYOUT_HEIGHT = 800;
+
+// Every page: whether the page is wider than the window (it scrolls sideways), and whether the
+// header's logo and its right-hand button (the menu toggler on phones, else the theme button)
+// line up with the left and right edges of the page content
+const PAGE_FIT = `(() => {
+  const rect = (el) => el.getBoundingClientRect();
+  const content = rect(document.querySelector('main').firstElementChild);
+  const button = [...document.querySelectorAll('.navbar-toggler, #themeToggle')].find((el) => rect(el).width > 0);
+  return {
+    sidewaysScroll: document.documentElement.scrollWidth > window.innerWidth,
+    headerLinedUp: Math.abs(rect(document.querySelector('.navbar-brand')).left - content.left) < 1
+      && Math.abs(rect(button).right - content.right) < 1,
+  };
+})()`;
+
+// The phone menu: open (with its animation finished), and every link and the theme button inside the window
+const NAV_STATE = `(() => {
+  const nav = document.getElementById('mainNav');
+  return {
+    open: nav.classList.contains('show') && !nav.classList.contains('collapsing'),
+    inWindow: [...nav.querySelectorAll('.nav-link, #themeToggle')]
+      .every((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; }),
+    sidewaysScroll: document.documentElement.scrollWidth > window.innerWidth,
+  };
+})()`;
+
+/** Expression: how many of the elements matching `selector` sit side by side in the first row. */
+const firstRowCount = (selector) => `(() => {
+  const items = [...document.querySelectorAll(${JSON.stringify(selector)})];
+  const top = items.length ? items[0].getBoundingClientRect().top : 0;
+  return items.filter((el) => Math.abs(el.getBoundingClientRect().top - top) < 1).length;
+})()`;
+
+// Dashboard: the live clock fits inside the greeting box, its digits not cut off
+const CLOCK_FITS = `(() => {
+  const clock = document.getElementById('clock');
+  const c = clock.getBoundingClientRect();
+  const hero = clock.closest('.hero-card').getBoundingClientRect();
+  return clock.scrollWidth <= clock.clientWidth && c.left >= hero.left && c.right <= hero.right;
+})()`;
+
+// Dining: the filter controls stay inside the filter bar, "Open now only" stays on one line,
+// the hours table scrolls sideways inside its box, and the caption fits within the visible box
+const DINING_FIT = `(() => {
+  const bar = document.getElementById('diningFilters').getBoundingClientRect();
+  const label = document.querySelector('label[for="openNow"]');
+  const wrap = document.querySelector('.hub-table');
+  return {
+    filtersInside: [...document.querySelectorAll('#diningFilters input, #diningFilters select, #diningFilters label')]
+      .every((el) => { const r = el.getBoundingClientRect(); return r.left >= bar.left && r.right <= bar.right; }),
+    switchOneLine: label.getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(label).lineHeight),
+    tableScrolls: wrap.scrollWidth > wrap.clientWidth,
+    captionFits: document.getElementById('hoursCaption').getBoundingClientRect().right
+      <= wrap.getBoundingClientRect().right,
+  };
+})()`;
+
+// Campus Map: the map's height, and where the sidebar (search, chips, list) sits relative to it
+const MAP_FIT = `(() => {
+  const map = document.getElementById('map').getBoundingClientRect();
+  const side = document.querySelector('aside.map-sidebar').getBoundingClientRect();
+  return {
+    mapHeight: Math.round(map.height),
+    mapAboveList: map.bottom <= side.top,
+    listBesideMap: side.right <= map.left && Math.abs(side.top - map.top) < 1,
+  };
+})()`;
+
+/**
+ * Resize the window to each of LAYOUT_WIDTHS and run `check(page, layout, label)` there, after
+ * checking that the page doesn't scroll sideways and the header lines up with the content.
+ * On phones it also opens the collapsed menu and checks it fits, then closes it again.
+ */
+async function checkEachWidth(page, file, check) {
+  for (const layout of LAYOUT_WIDTHS) {
+    const label = `${file} at ${layout.width}px (${layout.size})`;
+    await page.setWindowSize(layout.width, LAYOUT_HEIGHT);
+    await page.waitFor('window.innerWidth', (w) => w === layout.width);
+    assert.deepEqual(await page.evaluate(PAGE_FIT), { sidewaysScroll: false, headerLinedUp: true },
+      `${label}: no sideways scroll, and the header lines up with the page content`);
+    if (layout.size === 'phone') {
+      await page.evaluate("document.querySelector('.navbar-toggler').click()");
+      await expectEventually(page, NAV_STATE, { open: true, inWindow: true, sidewaysScroll: false },
+        `${label}: the opened menu fits the window`);
+      await page.evaluate("document.querySelector('.navbar-toggler').click()");
+      await expectEventually(page, "['show', 'collapsing'].some((c) => document.getElementById('mainNav').classList.contains(c))",
+        false, `${label}: the menu closes again`);
+    }
+    await check(page, layout, label);
+  }
+}
+
 /* ---------- The tests ---------- */
 
 const chromePath = findChrome();
@@ -1151,6 +1257,49 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       }
       await expectEventually(page, SAVED_CARD, { links: [], text: SAVED_EMPTY_TEXT },
         `after un-saving ${other.name} on the map, Back shows the empty state`);
+    });
+
+    // Responsive layout (PH-28): at phone, tablet and desktop widths no page scrolls sideways,
+    // the header lines up with the content, and each page takes the shape of its wireframe
+    await checkSubtest('index.html: phone, tablet and desktop layouts', 'index.html', async (page) => {
+      await expectEventually(page, "document.querySelectorAll('#diningNow .dining-row').length",
+        dining.locations.length, '"Dining right now" filled');
+      await page.waitFor("document.getElementById('clock').textContent", (v) => v !== '--:--:--');
+      await checkEachWidth(page, 'index.html', async (p, { cols }, label) => {
+        assert.equal(await p.evaluate(firstRowCount('main .row > div')), cols, `${label}: ${cols} card(s) per row`);
+        assert.equal(await p.evaluate(CLOCK_FITS), true, `${label}: the clock fits inside the greeting box`);
+      });
+    });
+
+    await checkSubtest('dining.html: phone, tablet and desktop layouts', 'dining.html', async (page) => {
+      await expectEventually(page, "document.querySelectorAll('#diningCards article').length",
+        dining.locations.length, 'cards rendered');
+      await page.waitFor("document.querySelectorAll('#hoursBody tr').length", (n) => n > 0);
+      await checkEachWidth(page, 'dining.html', async (p, { cols, size }, label) => {
+        const shown = Math.min(cols, dining.locations.length);
+        assert.equal(await p.evaluate(firstRowCount('#diningCards > div')), shown, `${label}: ${shown} card(s) per row`);
+        // The table is 560px at least, so it only scrolls when the window is narrower than that
+        assert.deepEqual(await p.evaluate(DINING_FIT),
+          { filtersInside: true, switchOneLine: true, tableScrolls: size === 'phone', captionFits: true },
+          `${label}: the filter bar wraps cleanly${size === 'phone' ? ' and the hours table scrolls sideways inside its box' : ''}`);
+      });
+    });
+
+    await checkSubtest('map.html: phone, tablet and desktop layouts', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      await checkEachWidth(page, 'map.html', async (p, { size }, label) => {
+        const fit = await p.evaluate(MAP_FIT);
+        if (size === 'desktop') {
+          assert.deepEqual(fit, { mapHeight: 560, mapAboveList: false, listBesideMap: true },
+            `${label}: the sidebar sits beside the full-height map`);
+        } else if (size === 'tablet') {
+          assert.ok(fit.mapAboveList && !fit.listBesideMap && fit.mapHeight >= 300 && fit.mapHeight <= 440,
+            `${label}: the map is above the list, between 300 and 440px tall (${JSON.stringify(fit)})`);
+        } else {
+          assert.deepEqual(fit, { mapHeight: 300, mapAboveList: true, listBesideMap: false },
+            `${label}: the map is above the list and 300px tall, as in the mobile wireframe`);
+        }
+      });
     });
     // Dark mode (PH-24). Runs last, so every check above ran in the default light theme.
     // A fresh Chrome profile has no saved choice, and headless Chrome reports a light OS.

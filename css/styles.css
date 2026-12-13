@@ -115,6 +115,14 @@ body {
   border-color: var(--ph-brand);
 }
 
+/* The navbar is also the .container-xl, and Bootstrap's .navbar padding wipes out the
+   container's side gutters: below 1200px the logo and the menu/theme buttons touched the
+   screen edges, and on desktop they sat 12px outside the page content. Put the gutters back
+   so the header lines up with <main> at every width. */
+.site-header .navbar {
+  padding-inline: calc(var(--bs-gutter-x) * 0.5);
+}
+
 .site-footer {
   border-top: 2px solid var(--ph-border) !important;
 }
@@ -551,6 +559,16 @@ body {
   }
 }
 
+/* Tablets and large phones (sm and md): the map still sits above the list, as on phones,
+   but at 560px it filled a portrait tablet's screen and pushed the detail panel and list out
+   of sight. 55vh keeps it in proportion to the window, between the phone height (300px, also
+   the floor on a landscape phone) and 440px. */
+@media (min-width: 576px) and (max-width: 991.98px) {
+  .hub-map {
+    height: clamp(300px, 55vh, 440px);
+  }
+}
+
 /* Phones: shorter map (matches the 300px mobile wireframe), smaller hero */
 @media (max-width: 575.98px) {
   .hub-map {
@@ -565,10 +583,36 @@ body {
   }
 }
 
-/* Collapsed navbar: give stacked links some breathing room */
+/* Below md: the navbar is collapsed, and on a window narrower than about 585px the weekly hours
+   table (min-width 560px) is wider than its box, so it scrolls sideways inside .table-responsive
+   (the page itself never does). The sticky rules below do nothing when it doesn't scroll. */
 @media (max-width: 767.98px) {
+  /* Collapsed navbar: give stacked links some breathing room */
   .navbar-nav {
     gap: 0.5rem;
     margin: 0.75rem 0;
+  }
+
+  /* Weekly hours: the caption is part of the table, so it was as wide as the table and its end
+     was cut off at the box's edge. Keep it within the box's visible width (100cqi: the width of
+     the box, made a size container for this; 100vw would count a desktop scrollbar too) and
+     pinned at the left while the table scrolls under it. */
+  .hub-table {
+    container-type: inline-size;
+  }
+  .hub-table caption {
+    position: sticky;
+    left: 0;
+    max-width: 100cqi;
+  }
+  /* Keep the Meal column in view while the days scroll, so every time still has its meal
+     beside it. Bootstrap gives table cells an opaque background, so times slide under it;
+     the line marks where the scrolling part starts. */
+  .hub-table th[scope="row"],
+  .hub-table thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    border-right: 1px solid var(--ph-border-soft);
   }
 }
