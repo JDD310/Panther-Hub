@@ -64,7 +64,7 @@
       <p id="clock" class="clock mb-0">--:--:--</p>
     </section>
 
-    <!-- Card grid: 1 column on phones, 2 on tablets, 3 on desktop -->
+    <!-- Card grid: 1 column on phones, 2 on tablets, 3 on desktop (Quick links then takes a full row) -->
     <div class="row g-4">
 
       <!-- ② Weather card (Open-Meteo API #1) -->
@@ -114,17 +114,19 @@
         </section>
       </div>
 
-      <!-- ⑤ Quick links: static 2×2 grid. External links open in a new tab. -->
-      <div class="col-12 col-md-6 col-lg-4">
+      <!-- ⑤ Quick links: static links, external ones open in a new tab. 2×2 grid on phones and
+           tablets (where it pairs with the saved-spots card); on desktop it is the 4th card, so it
+           spans the full row below the other three with the links in one row (styles.css) -->
+      <div class="col-12 col-md-6 col-lg-12">
         <section class="card hub-card h-100" aria-labelledby="linksTitle">
           <div class="card-body d-flex flex-column gap-3">
             <h2 id="linksTitle" class="h5 mb-0">Quick links</h2>
             <!-- TODO (PH-11): confirm each URL with the college before the MVP deadline -->
             <div class="quick-links">
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener">Student portal</a>
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener">Library</a>
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener">Campus safety</a>
-              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener">Academic calendar</a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-person-badge" aria-hidden="true"></i>Student portal</a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-book" aria-hidden="true"></i>Library</a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-shield-check" aria-hidden="true"></i>Campus safety</a>
+              <a href="https://www.lagrange.edu/" target="_blank" rel="noopener"><i class="bi bi-calendar3" aria-hidden="true"></i>Academic calendar</a>
             </div>
           </div>
         </section>

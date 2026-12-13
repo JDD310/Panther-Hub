@@ -26,6 +26,14 @@
   --ph-open: #146c2e;          /* green, paired with the word OPEN */
   --ph-closed: #9b1c1c;        /* red, paired with the word CLOSED */
   --ph-fav: #a15c00;           /* amber favorite star, 5.2:1 on white */
+  /* Second tone: LaGrange College red with the black already used for borders and filled
+     controls. #C4203C is the screen value of the college's red (PMS 200 C) on the "Color
+     Palette" page of the LaGrange College Brand Book (V02, 2025, p. 23).
+     Never a text color: only fills (always with white text) and stripes or
+     edges, so it can't be mistaken for the red CLOSED pill, which is outlined red TEXT.
+     White on it is 5.8:1; as a line it is 5.8:1 on white, 5.2:1 on --ph-surface-alt. */
+  --ph-brand: #c4203c;
+  --ph-brand-contrast: #ffffff;
   --ph-radius: 12px;
   --ph-radius-sm: 8px;
   --ph-gap: 1rem;
@@ -47,6 +55,7 @@
   --ph-open: #4ade80;          /* 8.9:1 — the dark green is unreadable on a dark card */
   --ph-closed: #ff8a8a;        /* 6.8:1 */
   --ph-fav: #fbbf24;           /* 9.2:1 */
+  --ph-brand: #d6213f;         /* same red, a step lighter: white on it 5.1:1, 3:1 as a line on #212529 */
 }
 
 /* ---------- 2. Base + shared header/footer ---------- */
@@ -67,24 +76,29 @@ body {
   border-radius: var(--ph-radius-sm);
 }
 
+/* Thin red stripe across the top of every page, over the black rule below the header */
 .site-header {
+  border-top: 4px solid var(--ph-brand);
   border-bottom: 2px solid var(--ph-border) !important;
 }
 
-/* Square logo placeholder until real branding lands (FINAL 09) */
+/* Square "PH" text mark (our own placeholder, not a college logo) until real branding lands (FINAL 09) */
 .logo-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 40px;
   height: 40px;
-  border: 2px solid var(--ph-border);
+  border: 2px solid var(--ph-brand);
   border-radius: var(--ph-radius-sm);
+  background: var(--ph-brand);
+  color: var(--ph-brand-contrast);
   font-size: 0.8rem;
   font-weight: 800;
 }
 
-/* Nav links styled as outlined pills; the active page is filled */
+/* Nav links styled as outlined pills; the active page is filled red, keeping the
+   black (dark mode: light grey) outline so the pill's edge shows in both themes */
 .navbar-nav .nav-link {
   padding: 0.5rem 1.1rem !important;
   border: 2px solid var(--ph-border);
@@ -93,11 +107,12 @@ body {
   color: var(--ph-text);
 }
 .navbar-nav .nav-link.active {
-  background: var(--ph-border);
-  color: var(--ph-surface) !important;
+  background: var(--ph-brand);
+  color: var(--ph-brand-contrast) !important;
 }
 .navbar-nav .nav-link:hover:not(.active) {
   background: var(--ph-surface-alt);
+  border-color: var(--ph-brand);
 }
 
 .site-footer {
@@ -120,29 +135,29 @@ body {
 /* Theme-aware buttons: use these instead of .btn-dark / .btn-outline-dark.
    Bootstrap keeps those two dark in dark mode (about 1.1:1 on the dark page), while
    these follow the --ph-* variables: dark on light, then light on dark.
-   .btn-hub is filled (like .btn-dark), .btn-outline-hub is outlined (like .btn-outline-dark). */
+   .btn-hub is filled (red, the main action), .btn-outline-hub is outlined (like .btn-outline-dark)
+   and fills red on hover/press. Both keep the --ph-border outline, so the button's edge stays
+   visible on the dark page too; their text on red is always white (5.1:1 or more). */
 .btn-hub,
 .btn-outline-hub {
   --bs-btn-border-color: var(--ph-border);
-  --bs-btn-hover-color: var(--ph-surface);
-  --bs-btn-hover-bg: var(--ph-border);
+  --bs-btn-hover-color: var(--ph-brand-contrast);
+  --bs-btn-hover-bg: var(--ph-brand);
   --bs-btn-hover-border-color: var(--ph-border);
-  --bs-btn-active-color: var(--ph-surface);
-  --bs-btn-active-bg: var(--ph-border);
+  --bs-btn-active-color: var(--ph-brand-contrast);
+  --bs-btn-active-bg: var(--ph-brand);
   --bs-btn-active-border-color: var(--ph-border);
   --bs-btn-focus-shadow-rgb: var(--bs-emphasis-color-rgb);
   --bs-btn-disabled-border-color: var(--ph-border);
 }
 .btn-hub {
-  --bs-btn-color: var(--ph-surface);
-  --bs-btn-bg: var(--ph-border);
-  /* A filled button needs a visible hover: mix a little of the page color in (9.9:1 light, 7.7:1 dark) */
-  --bs-btn-hover-bg: color-mix(in srgb, var(--ph-border) 85%, var(--ph-surface));
-  --bs-btn-hover-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-color: var(--ph-brand-contrast);
+  --bs-btn-bg: var(--ph-brand);
+  /* A filled button needs a visible hover: a darker red (white on it 8.0:1 light, 7.2:1 dark) */
+  --bs-btn-hover-bg: color-mix(in srgb, var(--ph-brand) 80%, #000000);
   --bs-btn-active-bg: var(--bs-btn-hover-bg);
-  --bs-btn-active-border-color: var(--bs-btn-hover-bg);
-  --bs-btn-disabled-color: var(--ph-surface);
-  --bs-btn-disabled-bg: var(--ph-border);
+  --bs-btn-disabled-color: var(--ph-brand-contrast);
+  --bs-btn-disabled-bg: var(--ph-brand);
 }
 .btn-outline-hub {
   --bs-btn-color: var(--ph-text);
@@ -258,25 +273,48 @@ body {
   border-radius: var(--ph-radius-sm);
 }
 
-/* 2×2 quick-link grid */
+/* Quick links: a 2×2 grid of centered tiles on phones and tablets, each with its icon above
+   the label, so a label that wraps ("Academic calendar") stays centered under its icon. On
+   desktop the card spans the full width (index.html), the four tiles sit in one row and the
+   icon moves beside the label (section 7). */
 .quick-links {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.5rem;
 }
+
+/* Dashboard links (quick links and saved spots) get a red left edge, so a red edge
+   means "this row is a link"; the plain grey rows in "Dining right now" are not links */
+.quick-links a,
+.saved-spot {
+  border: 1px solid var(--ph-border-soft);
+  border-left: 4px solid var(--ph-brand);
+}
 .quick-links a {
   display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
   min-height: var(--ph-touch);
-  padding: 0.75rem;
-  border: 1px solid var(--ph-border-soft);
+  padding: 0.75rem 0.5rem;
   border-radius: var(--ph-radius-sm);
   color: var(--ph-text);
+  font-weight: 600;
+  text-align: center;
   text-decoration: none;
 }
+.quick-links .bi {
+  flex-shrink: 0;
+  font-size: 1.25rem;
+  line-height: 1;
+}
 .quick-links a:hover,
-.quick-links a:focus-visible {
+.quick-links a:focus-visible,
+.saved-spot:hover,
+.saved-spot:focus-visible {
   background: var(--ph-surface-alt);
+  border-color: var(--ph-brand);
 }
 
 /* One link per saved spot in the "My saved spots" card; opens the map on that place */
@@ -286,14 +324,9 @@ body {
   gap: 0.75rem;
   min-height: var(--ph-touch);
   padding: 0.75rem;
-  border: 1px solid var(--ph-border-soft);
   border-radius: var(--ph-radius-sm);
   color: var(--ph-text);
   text-decoration: none;
-}
-.saved-spot:hover,
-.saved-spot:focus-visible {
-  background: var(--ph-surface-alt);
 }
 .saved-spot .bi {
   flex-shrink: 0;
@@ -475,6 +508,48 @@ body {
 }
 
 /* ---------- 7. Responsive rules ---------- */
+
+/* Desktop (lg) */
+@media (min-width: 992px) {
+  /* Dashboard: the full-width Quick links card shows its four tiles in one row, wide enough
+     for the icon to sit beside the label */
+  .quick-links {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .quick-links a {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+  .quick-links .bi {
+    font-size: 1rem;
+  }
+
+  /* Campus Map, where the list sits beside the map: the sidebar ends inside the window with
+     the page scrolled to the top, and the results list scrolls inside it, so every place can
+     be clicked without scrolling the map off screen. 13rem is the header and page title above
+     the sidebar (about 11.5rem) plus a small gap below it. The 30rem floor keeps the filters and
+     about one and a half places on a short window (under about 700px); there the bottom of the
+     list can sit below the window, so map.js scrolls the page just enough to show a selected
+     place. Below lg the map comes first and the list just grows, as before. */
+  .map-sidebar {
+    display: flex;
+    flex-direction: column;
+    align-self: flex-start;
+    max-height: max(calc(100vh - 13rem), 30rem);
+  }
+  .place-list {
+    flex: 1 1 auto;
+    min-height: 6rem; /* at least one whole place, even if the filters wrap onto more rows */
+    overflow-y: auto;
+    /* No overscroll-behavior: contain. At the end of the list the wheel carries on to the page,
+       so on a short window the last places, below the window's edge, can still be reached. */
+    /* room inside the scroll box for the buttons' focus ring; the side margins keep the
+       buttons lined up with the filter bar */
+    padding: 4px;
+    margin-inline: -4px;
+  }
+}
 
 /* Phones: shorter map (matches the 300px mobile wireframe), smaller hero */
 @media (max-width: 575.98px) {

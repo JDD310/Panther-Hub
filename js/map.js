@@ -162,6 +162,40 @@ function renderList(list) {
         </button>
       </li>`)
     .join('');
+  // New results start at the top of the list, unless the selected place is still listed
+  container.scrollTop = 0;
+  scrollListToSelected();
+}
+
+/**
+ * Scroll the results list so the selected place's button is in view, then, only if it is
+ * still outside the window, scroll the page just enough to show it.
+ * On desktop the list scrolls inside its own box (styles.css), so a pin click could
+ * highlight a place that is out of sight further down. scrollIntoView() would scroll the
+ * page whenever the button isn't flush with its edge, so the list's own scrollTop is moved
+ * first. The page only moves on a short window, where the bottom of the list sits below the
+ * window's edge (styles.css). On phones and tablets the list doesn't scroll on its own and
+ * sits under the map, so nothing moves (scrolling to it would take the map off screen).
+ */
+function scrollListToSelected() {
+  const list = document.getElementById('placeList');
+  const button = list.querySelector('.place-btn[aria-current="true"]');
+  if (!button || getComputedStyle(list).overflowY !== 'auto') return;
+  const margin = 8; // keep the button's border and focus ring clear of the edge
+  const listBox = list.getBoundingClientRect();
+  const box = button.getBoundingClientRect();
+  if (box.top < listBox.top + margin) {
+    list.scrollTop -= listBox.top + margin - box.top;
+  } else if (box.bottom > listBox.bottom - margin) {
+    list.scrollTop += box.bottom - (listBox.bottom - margin);
+  }
+
+  const shown = button.getBoundingClientRect();
+  if (shown.bottom > window.innerHeight - margin) {
+    window.scrollBy(0, shown.bottom - (window.innerHeight - margin));
+  } else if (shown.top < margin) {
+    window.scrollBy(0, shown.top - margin);
+  }
 }
 
 /** One click listener on the whole list (event delegation) instead of one per button. */
@@ -203,11 +237,13 @@ function selectPlace(id, options = {}) {
   }
   markers[id].openPopup();
 
-  // Highlight the matching list button
+  // Highlight the matching list button, and scroll the list to it (a pin or a
+  // ?spot= link can select a place that is out of sight in the list)
   document.querySelectorAll('.place-btn').forEach((btn) => {
     if (btn.dataset.id === id) btn.setAttribute('aria-current', 'true');
     else btn.removeAttribute('aria-current');
   });
+  scrollListToSelected();
 
   renderDetail(place);
 }

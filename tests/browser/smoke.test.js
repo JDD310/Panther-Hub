@@ -4,7 +4,9 @@
    then exercises the dining filters (search, meal, open now, Clear) and
    the map filters (search + category chips on the list and pins, Clear,
    and quick back-to-back changes keeping every listed pin in view and
-   the map still fitting later filters), Save spot, the Dashboard's
+   the map still fitting later filters), the desktop results list
+   scrolling on its own to a selected pin's place (in view in the window
+   at 900, 768 and 600px tall), Save spot, the Dashboard's
    "My saved spots" card linking back to map.html?spot=<id>, and the
    dark-mode toggle (saved across pages, buttons still readable).
    Talks to Chrome over the DevTools protocol using Node's built-in
@@ -331,6 +333,10 @@ async function openPage(cdp, origin, file) {
 
   // Type into the focused element the way a keyboard would, so the page's "input" listener fires.
   page.insertText = (text) => cdp.send('Input.insertText', { text }, sessionId).then(() => {});
+
+  // Resize the page's window (the viewport: innerWidth/innerHeight and 100vh) without restarting Chrome
+  page.setWindowSize = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride',
+    { width, height, deviceScaleFactor: 1, mobile: false }, sessionId).then(() => {});
 
   return page;
 }
@@ -677,14 +683,51 @@ const contrastOf = (selector) => `(() => {
 })()`;
 
 /**
- * Assert every element matching `selector` is on the page and has at least 4.5:1 text contrast.
- * Polls, because Bootstrap buttons and nav links fade their colors for 150 ms after a theme switch.
+ * Assert every element matching `selector` is on the page and has at least 4.5:1 text contrast
+ * (in whichever theme the page is showing). Polls, because Bootstrap buttons and nav links
+ * fade their colors for 150 ms after a theme switch.
  */
 async function expectReadable(page, selector, label) {
   const found = await page.waitFor(contrastOf(selector), (list) => list.length > 0 && list.every((f) => f.ratio >= 4.5));
   assert.ok(found.length > 0, `${label}: nothing matches ${selector}`);
   const low = found.filter((f) => f.ratio < 4.5);
-  assert.deepEqual(low, [], `${label}: below 4.5:1 in dark mode`);
+  assert.deepEqual(low, [], `${label}: below 4.5:1`);
+}
+
+/* ---------- Map results-list scrolling (desktop) ---------- */
+
+// Where the results list is scrolled, whether the selected button is fully inside both the
+// list's visible box and the window, and whether the page itself is scrolled
+const LIST_SCROLL_STATE = `(() => {
+  const list = document.getElementById('placeList');
+  const selected = list.querySelector('.place-btn[aria-current="true"]');
+  const box = list.getBoundingClientRect();
+  const sel = selected && selected.getBoundingClientRect();
+  return {
+    selectedId: selected ? selected.dataset.id : null,
+    selectedInView: !!sel && sel.top >= box.top && sel.bottom <= box.bottom
+      && sel.top >= 0 && sel.bottom <= window.innerHeight,
+    listScrolled: list.scrollTop > 0,
+    pageAtTop: window.scrollY === 0,
+  };
+})()`;
+
+// Desktop window sizes for the list checks. In the taller ones the whole sidebar fits in the
+// window with the page at the top; 600px is shorter than the sidebar's floor (styles.css).
+const MAP_WINDOWS = [
+  { width: 1280, height: 900, sidebarFits: true },
+  { width: 1366, height: 768, sidebarFits: true },
+  { width: 1280, height: 600, sidebarFits: false },
+];
+
+/**
+ * Wait until the list state matches `expected`, ignoring pageAtTop when `expected` leaves it out
+ * (on a short window the page may scroll a little to show the selected place).
+ */
+async function expectListState(page, expected, message) {
+  const pick = (state) => Object.fromEntries(Object.keys(expected).map((k) => [k, state[k]]));
+  const actual = await page.waitFor(LIST_SCROLL_STATE, (state) => isDeepStrictEqual(pick(state), expected));
+  assert.deepEqual(pick(actual), expected, message);
 }
 
 /* ---------- The tests ---------- */
@@ -967,6 +1010,55 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       }
     });
 
+    // PH-25: on desktop the sidebar ends inside the window and the results list scrolls inside
+    // it, so the map stays in view. Selecting a place by its pin scrolls the list to it, and the
+    // entry must be visible in the window too, not just inside the list's box. On a tall window
+    // the page never moves; on a short one it may scroll a little to show the entry.
+    await checkSubtest('map.html: on desktop the list scrolls on its own; a pin shows its entry in the list and the window', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      const last = places[places.length - 1];
+      for (const { width, height, sidebarFits } of MAP_WINDOWS) {
+        const size = `${width}×${height}`;
+        await page.setWindowSize(width, height);
+        // Start each size from the top of the page and the list, with nothing selected in view
+        await page.evaluate(`(() => {
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          document.getElementById('placeList').scrollTop = 0;
+        })()`);
+        const layout = await page.waitFor(`(() => {
+          const list = document.getElementById('placeList');
+          return { desktop: window.innerWidth >= 992, height: window.innerHeight,
+            sidebarFits: list.closest('aside').getBoundingClientRect().bottom <= window.innerHeight,
+            listScrolls: list.scrollHeight > list.clientHeight };
+        })()`, (l) => l.height === height);
+        assert.deepEqual(layout, { desktop: true, height, sidebarFits, listScrolls: true },
+          `${size}: the list scrolls inside the sidebar${sidebarFits ? ', which ends inside the window' : ''}`);
+
+        const pageStays = sidebarFits ? { pageAtTop: true } : {};
+        await runSteps(page, [[0, 'pin', last.name]]);
+        await expectListState(page,
+          { selectedId: last.id, selectedInView: true, listScrolled: true, ...pageStays },
+          `${size}: the ${last.name} pin scrolls the list down to its entry, in view in the window`);
+
+        await runSteps(page, [[0, 'pin', places[0].name]]);
+        await expectListState(page,
+          { selectedId: places[0].id, selectedInView: true, listScrolled: false, ...pageStays },
+          `${size}: the ${places[0].name} pin scrolls the list back up to its entry`);
+      }
+      await page.setWindowSize(1280, 900);
+
+      // The red Save spot button (enabled now) and the red active nav link, in the light theme
+      await expectReadable(page, '#saveSpot, .nav-link, .logo-mark', 'Save spot, nav links and logo (light)');
+    });
+
+    // A ?spot= link to the last place (the Dashboard's saved-spot links) selects it the same way:
+    // its entry is in view in the list and in the window, and on a tall window the page stays put
+    await checkSubtest('map.html?spot=: a late place is in view in the list and the window', `map.html?spot=${encodeURIComponent(places[places.length - 1].id)}`, async (page) => {
+      await expectListState(page,
+        { selectedId: places[places.length - 1].id, selectedInView: true, listScrolled: true, pageAtTop: true },
+        '?spot= scrolls the list to the place; the page stays at the top');
+    });
+
     // Save spot follows the selected place and saves its id; Directions goes to its lat/lng.
     // The Chrome profile is new for each run, so nothing is saved yet.
     const [spot, other] = places;
@@ -1069,7 +1161,7 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       assert.deepEqual(await page.evaluate(THEME_STATE), DARK_STATE, 'after a click: dark, pressed, sun icon, saved');
       await expectEventually(page, "document.querySelectorAll('#diningNow .status-pill').length",
         dining.locations.length, 'one OPEN/CLOSED pill per "Dining right now" row');
-      await expectReadable(page, '.btn-outline-hub, #themeToggle, .nav-link, #diningNow .status-pill', 'Dashboard');
+      await expectReadable(page, '.btn-outline-hub, #themeToggle, .nav-link, .logo-mark, #diningNow .status-pill', 'Dashboard');
     });
 
     // Each page below is a new tab, i.e. a fresh load that has to pick up the saved choice
