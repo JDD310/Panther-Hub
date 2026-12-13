@@ -50,7 +50,7 @@
       </p>
     </div>
 
-    <!-- ① Filter bar: markup is in place for the wireframe; filtering logic lands in FINAL 02 (PH-19) -->
+    <!-- ① Filter bar: search + meal + open-now combine in applyFilters() (dining.js); #filterNote announces the result count -->
     <form id="diningFilters" class="filter-bar mb-4" role="search" aria-label="Filter dining locations">
       <div class="row g-3 align-items-end">
         <div class="col-12 col-md-6">
@@ -63,8 +63,8 @@
             <option value="">All meals</option>
             <option>Breakfast</option>
             <option>Lunch</option>
-            <option>Brunch</option>
             <option>Dinner</option>
+            <option>Brunch</option>
           </select>
         </div>
         <div class="col-6 col-md-3">
@@ -77,8 +77,9 @@
       <p id="filterNote" class="small text-body-secondary mt-2 mb-0" aria-live="polite"></p>
     </form>
 
-    <!-- ② Location cards: dining.js builds one <article> per location from data/dining.json -->
-    <div id="diningCards" class="row g-4 mb-5" aria-live="polite">
+    <!-- ② Location cards: dining.js builds one <article> per matching location from data/dining.json.
+         No aria-live here: #filterNote announces result changes, so nothing is read twice. -->
+    <div id="diningCards" class="row g-4 mb-5">
       <p class="text-body-secondary">Loading dining locations…</p>
     </div>
 
