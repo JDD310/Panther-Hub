@@ -2,7 +2,8 @@
    smoke.test.js — loads each page in headless Chrome and checks that it
    renders with no JavaScript errors and no broken same-site requests,
    then exercises the dining filters (search, meal, open now, Clear) and
-   the map filters (search + category chips on the list and pins, Clear).
+   the map filters (search + category chips on the list and pins, Clear,
+   and quick back-to-back changes keeping every listed pin in view).
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
@@ -29,6 +30,7 @@ const CHROME_START_MS = 15000; // how long Chrome gets to print its DevTools URL
 const LOAD_TIMEOUT_MS = 20000; // how long a page gets to fire "load"
 const POLL_TIMEOUT_MS = 10000; // how long a check waits for the page to reach the expected state
 const POLL_INTERVAL_MS = 100;
+const SETTLE_SAMPLE_MS = 250; // the map counts as settled after 3 identical views this far apart
 const COMMAND_TIMEOUT_MS = 30000; // one DevTools command, so a hung Chrome can't hang the test
 const CDN_RETRIES = 2; // extra page loads allowed when a CDN file fails to load
 
@@ -298,9 +300,10 @@ async function openPage(cdp, origin, file) {
     throw err;
   }
 
+  // awaitPromise: an expression that returns a promise resolves to its value (others are unaffected)
   page.evaluate = async (expression) => {
     const { result, exceptionDetails } = await cdp.send('Runtime.evaluate',
-      { expression, returnByValue: true }, sessionId);
+      { expression, returnByValue: true, awaitPromise: true }, sessionId);
     if (exceptionDetails) {
       throw new Error(`evaluate failed: ${exceptionDetails.exception?.description || exceptionDetails.text}`);
     }
@@ -471,6 +474,89 @@ const clickChip = (page, category) =>
 const clickPlace = (page, id) =>
   page.evaluate(`[...document.querySelectorAll('#placeList .place-btn')].find((b) => b.dataset.id === ${JSON.stringify(id)}).click()`);
 
+/**
+ * A search word (4+ letters) from the data, so the queries keep working when locations.json
+ * changes. Looks in `fields` in order of preference, across every place (starting at place
+ * `start`, so different queries can come from different places). Fails with a clear message,
+ * not a TypeError, if no place has such a word in any of the fields.
+ * @param {object[]} places
+ * @param {string[]} fields - e.g. ['area', 'name', 'description']
+ * @param {number} [start]
+ */
+function searchWord(places, fields, start = 0) {
+  const rotated = [...places.slice(start % places.length), ...places.slice(0, start % places.length)];
+  for (const field of fields) {
+    for (const place of rotated) {
+      const word = String(place[field] ?? '').split(/[^A-Za-z]+/).find((w) => w.length >= 4);
+      if (word) return word;
+    }
+  }
+  return assert.fail(`locations.json needs a place with a word of 4 or more letters in ${fields.join(', ')}`);
+}
+
+/**
+ * Run filter steps inside the page with real gaps between them (page timers, so the gaps
+ * don't include DevTools round trips). Each step is [delayMs, kind, arg]: 'chip' clicks a
+ * category chip, 'type' sets the search text and fires "input", 'place' clicks a result.
+ * A delay of 0 runs the step in the same task as the one before it.
+ * Resolves once the last step has run (the map may still be moving).
+ */
+function runSteps(page, steps) {
+  return page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    for (const [delay, kind, arg] of ${JSON.stringify(steps)}) {
+      if (delay > 0) await sleep(delay);
+      if (kind === 'chip') {
+        document.querySelector('#categoryChips .chip[data-category="' + CSS.escape(arg) + '"]').click();
+      } else if (kind === 'type') {
+        const search = document.getElementById('placeSearch');
+        search.value = arg;
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        [...document.querySelectorAll('#placeList .place-btn')].find((b) => b.dataset.id === arg).click();
+      }
+    }
+  })()`);
+}
+
+// The map's view, and whether a zoom animation is running (Leaflet puts .leaflet-zoom-anim on
+// the map pane meanwhile). `map` is map.js's top-level Leaflet map: a classic script's `let`,
+// which DevTools can read like the dining checks read common.js's DAY_KEYS, so map.js
+// doesn't need to add a window global or a test hook for it.
+const MAP_VIEW = `(() => {
+  const center = map.getCenter();
+  return { zoom: map.getZoom(), lat: center.lat, lng: center.lng,
+    animating: !!document.querySelector('#map .leaflet-zoom-anim') };
+})()`;
+
+/**
+ * Wait until the map stops moving: no zoom animation and the same view in 3 samples
+ * SETTLE_SAMPLE_MS apart. That outlasts a zoom (250 ms) plus a fit held until it ends,
+ * and flyTo/pan animations change the center on every frame, so they can't look settled.
+ */
+async function waitForMapToSettle(page) {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  let last = null;
+  let same = 0;
+  for (;;) {
+    const view = await page.evaluate(MAP_VIEW);
+    same = !view.animating && isDeepStrictEqual(view, last) ? same + 1 : 0;
+    if (same >= 2) return view;
+    if (Date.now() >= deadline) return assert.fail(`the map never stopped moving; last view ${JSON.stringify(view)}`);
+    last = view;
+    await wait(SETTLE_SAMPLE_MS);
+  }
+}
+
+/** Ids of the listed places whose pin is outside the map's visible bounds. */
+const offScreenIds = (page, places) => page.evaluate(`(() => {
+  const bounds = map.getBounds();
+  const listed = new Set(${LIST_IDS});
+  return ${JSON.stringify(places)}
+    .filter((p) => listed.has(p.id) && !bounds.contains([p.lat, p.lng]))
+    .map((p) => p.id);
+})()`);
+
 // What the detail panel and selection highlights show right now
 const DETAIL_STATE = `({
   name: document.getElementById('detailName').textContent,
@@ -606,9 +692,11 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
 
       // Searches drawn from each field of the data (so they keep working when locations.json changes),
       // plus no search and a search that matches nothing
-      const firstWord = (text) => text.split(/[^A-Za-z]+/).find((w) => w.length >= 4);
-      const queries = ['', firstWord(places[0].name).toUpperCase(), firstWord(places[1 % total].area),
-        firstWord(places[2 % total].description), 'zzzz no such place'];
+      const queries = ['',
+        searchWord(places, ['name', 'area', 'description']).toUpperCase(),
+        searchWord(places, ['area', 'name', 'description'], 1),
+        searchWord(places, ['description', 'name', 'area'], 2),
+        'zzzz no such place'];
 
       // Done when: list and pins always show the same set, for every combination of search + category
       for (const category of categories) {
@@ -664,6 +752,48 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       await clickChip(page, 'All');
       await expectEventually(page, LIST_IDS, allIds, '"All" lists every place');
       assert.deepEqual((await page.evaluate(DETAIL_STATE)).currentListIds, [], 'no stale highlight after it reappears');
+    });
+
+    // Leaflet ignores a new view while a zoom animation (~250 ms) runs, so a filter change
+    // during one must be held and applied afterwards, or listed pins end up off screen.
+    await checkSubtest('map.html: quick back-to-back filter changes keep every listed pin in view', 'map.html', async (page) => {
+      const allIds = places.map((p) => p.id);
+      await expectEventually(page, LIST_IDS, allIds, 'every place is listed before filtering');
+      const categories = (await page.evaluate("[...document.querySelectorAll('#categoryChips .chip')].map((c) => c.dataset.category)"))
+        .filter((c) => c !== 'All');
+      const [firstCategory] = categories;
+      const word = searchWord(places, ['name', 'area', 'description']).toLowerCase();
+      const prefixes = [1, 2, 3, 4].map((n) => word.slice(0, n));
+      const first = places[0];
+      const elsewhere = categories.find((c) => c !== first.category);
+
+      // Each sequence ends with every place listed, so every pin should end up on the map
+      const sequences = [
+        ...categories.map((c) => [`${c}, then All 80 ms later`, [[0, 'chip', c], [80, 'chip', 'All']]]),
+        [`${firstCategory}, then All in the same task`, [[0, 'chip', firstCategory], [0, 'chip', 'All']]],
+        [`${firstCategory}, then All 150 ms later`, [[0, 'chip', firstCategory], [150, 'chip', 'All']]],
+        [`type "${prefixes[3]}" a letter at a time, then erase it, 80 ms per step`,
+          [...prefixes, ...prefixes.slice(0, -1).reverse(), ''].map((text, i) => [i === 0 ? 0 : 80, 'type', text])],
+        [`select ${first.name}, ${elsewhere} 50 ms later, then All 50 ms later`,
+          [[0, 'place', first.id], [50, 'chip', elsewhere], [50, 'chip', 'All']]],
+      ];
+      for (const [label, steps] of sequences) {
+        await waitForMapToSettle(page);
+        await runSteps(page, steps);
+        await expectEventually(page, LIST_IDS, allIds, `${label}: every place is listed`);
+        await waitForMapToSettle(page);
+        assert.deepEqual(await offScreenIds(page, places), [], `${label}: every listed place's pin is inside map.getBounds()`);
+      }
+
+      // A fit still waiting for a zoom to end must not undo a place chosen after it:
+      // the map should end up on the chosen place (flyTo), not fitted to the filter
+      const chosen = places.find((p) => p.category !== firstCategory) ?? first;
+      await waitForMapToSettle(page);
+      await runSteps(page, [[0, 'chip', firstCategory], [50, 'chip', 'All'], [50, 'place', chosen.id]]);
+      await waitForMapToSettle(page);
+      const metersOff = await page.evaluate(`map.getCenter().distanceTo([${chosen.lat}, ${chosen.lng}])`);
+      assert.ok(metersOff < 1, `the map stays on ${chosen.name} after it is chosen (center is ${Math.round(metersOff)} m away)`);
+      assert.equal((await page.evaluate(DETAIL_STATE)).name, chosen.name, `${chosen.name} is still selected`);
     });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.

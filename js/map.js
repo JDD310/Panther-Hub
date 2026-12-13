@@ -13,6 +13,9 @@ let places = null;           // entries from data/locations.json; null until loa
 const markers = {};          // place id → Leaflet marker, so the list can open the right pin
 let selectedId = null;
 let detailDefaults = null;   // the detail panel's starting text, so clearDetail() can put it back
+let zooming = false;         // a Leaflet zoom animation is running (it ignores new views until it ends)
+let pendingFit = null;       // places the next fit should show; the latest request wins
+let fitFrame = 0;            // requestAnimationFrame id of a scheduled runPendingFit(), 0 if none
 
 /**
  * The number shown on a place's pin and list button. Based on its position in
@@ -53,6 +56,16 @@ function initMap(center) {
   }).addTo(map);
   // Pins live in this group so applyFilters() can add/remove them without touching the tiles
   markerLayer = L.layerGroup().addTo(map);
+
+  // Leaflet drops any new view asked for during a zoom animation (~250 ms), so
+  // track it: fits requested meanwhile wait in pendingFit and run on zoomend.
+  // flyTo (selectPlace) moves frame by frame without zoomanim, so it never holds
+  // a fit back; a fit during a flyTo simply stops it.
+  map.on('zoomanim', () => { zooming = true; });
+  map.on('zoomend', () => {
+    zooming = false;
+    if (pendingFit) scheduleFit();
+  });
 }
 
 /**
@@ -76,12 +89,34 @@ function addMarkers() {
 
 /**
  * Zoom so every given place's pin is in view. maxZoom stops a single result from
- * zooming all the way in; an empty list leaves the view where it is.
+ * zooming all the way in; an empty list leaves the view where it is (and drops
+ * any fit still waiting to run). Replaces any earlier fit that hasn't run yet.
  * @param {object[]} list
  */
 function fitToPlaces(list) {
+  pendingFit = null;
   if (list.length === 0) return;
-  const bounds = L.latLngBounds(list.map((p) => [p.lat, p.lng]));
+  pendingFit = list;
+  scheduleFit();
+}
+
+/**
+ * Run the pending fit on the next animation frame. Waiting a frame matters:
+ * Leaflet starts a zoom animation one frame after fitBounds(), so a second fit
+ * in that gap would be dropped even though `zooming` is still false. A frame
+ * requested after fitBounds() runs after Leaflet's, by which time `zooming` is
+ * accurate. Several requests in one frame collapse into one fit.
+ */
+function scheduleFit() {
+  if (!fitFrame) fitFrame = requestAnimationFrame(runPendingFit);
+}
+
+/** Fit the map to pendingFit, unless a zoom is running (zoomend will schedule it again). */
+function runPendingFit() {
+  fitFrame = 0;
+  if (!pendingFit || zooming) return;
+  const bounds = L.latLngBounds(pendingFit.map((p) => [p.lat, p.lng]));
+  pendingFit = null;
   map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
 }
 
@@ -147,6 +182,11 @@ function selectPlace(id, options = {}) {
   }
   markers[id].setIcon(pinIcon(index + 1, true));
   selectedId = id;
+
+  // The user picked a place, so a filter fit still waiting must not move the map
+  // away from it afterwards. (A newer filter change that alters the visible set
+  // still refits: fitBounds stops a running flyTo, and the latest action wins.)
+  pendingFit = null;
 
   // Move the map (a pin click already has the map in view, so just open the popup)
   if (!options.fromMap) {
