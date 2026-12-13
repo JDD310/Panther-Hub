@@ -162,6 +162,30 @@ function renderList(list) {
         </button>
       </li>`)
     .join('');
+  // New results start at the top of the list, unless the selected place is still listed
+  container.scrollTop = 0;
+  scrollListToSelected();
+}
+
+/**
+ * Scroll the results list (never the page) so the selected place's button is in view.
+ * On desktop the list scrolls inside its own box (styles.css), so a pin click could
+ * highlight a place that is out of sight further down. scrollIntoView() would also
+ * scroll the page and move the map, so this changes only the list's own scrollTop.
+ * On phones the list doesn't scroll, so nothing moves.
+ */
+function scrollListToSelected() {
+  const list = document.getElementById('placeList');
+  const button = list.querySelector('.place-btn[aria-current="true"]');
+  if (!button || list.scrollHeight <= list.clientHeight) return;
+  const margin = 8; // keep the button's border and focus ring clear of the edge
+  const listBox = list.getBoundingClientRect();
+  const box = button.getBoundingClientRect();
+  if (box.top < listBox.top + margin) {
+    list.scrollTop -= listBox.top + margin - box.top;
+  } else if (box.bottom > listBox.bottom - margin) {
+    list.scrollTop += box.bottom - (listBox.bottom - margin);
+  }
 }
 
 /** One click listener on the whole list (event delegation) instead of one per button. */
@@ -203,11 +227,13 @@ function selectPlace(id, options = {}) {
   }
   markers[id].openPopup();
 
-  // Highlight the matching list button
+  // Highlight the matching list button, and scroll the list to it (a pin or a
+  // ?spot= link can select a place that is out of sight in the list)
   document.querySelectorAll('.place-btn').forEach((btn) => {
     if (btn.dataset.id === id) btn.setAttribute('aria-current', 'true');
     else btn.removeAttribute('aria-current');
   });
+  scrollListToSelected();
 
   renderDetail(place);
 }

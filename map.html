@@ -89,8 +89,9 @@
         </section>
       </div>
 
-      <!-- Sidebar: search, category chips, results list -->
-      <aside class="col-12 col-lg-4 order-2 order-lg-1" aria-label="Location search and list">
+      <!-- Sidebar: search, category chips, results list. On desktop .map-sidebar caps it at the
+           window height and the list scrolls inside it, so the map stays in view (styles.css) -->
+      <aside class="col-12 col-lg-4 order-2 order-lg-1 map-sidebar" aria-label="Location search and list">
 
         <!-- ① Search + category chips: map.js filters the results list AND the map pins together;
              #filterNote announces the result count -->
@@ -116,7 +117,7 @@
         <!-- ② Results list: each item is a real <button> so it works with Tab + Enter.
              No aria-live here: #filterNote announces result changes, so nothing is read twice. -->
         <h2 class="h5">Results (<span id="resultCount">0</span>)</h2>
-        <ul id="placeList" class="list-unstyled d-flex flex-column gap-2 mb-0">
+        <ul id="placeList" class="place-list list-unstyled d-flex flex-column gap-2 mb-0">
           <li class="text-body-secondary">Loading places…</li>
         </ul>
       </aside>

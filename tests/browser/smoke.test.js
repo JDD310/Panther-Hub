@@ -4,7 +4,8 @@
    then exercises the dining filters (search, meal, open now, Clear) and
    the map filters (search + category chips on the list and pins, Clear,
    and quick back-to-back changes keeping every listed pin in view and
-   the map still fitting later filters), Save spot, the Dashboard's
+   the map still fitting later filters), the desktop results list
+   scrolling on its own to a selected pin's place, Save spot, the Dashboard's
    "My saved spots" card linking back to map.html?spot=<id>, and the
    dark-mode toggle (saved across pages, buttons still readable).
    Talks to Chrome over the DevTools protocol using Node's built-in
@@ -677,15 +678,33 @@ const contrastOf = (selector) => `(() => {
 })()`;
 
 /**
- * Assert every element matching `selector` is on the page and has at least 4.5:1 text contrast.
- * Polls, because Bootstrap buttons and nav links fade their colors for 150 ms after a theme switch.
+ * Assert every element matching `selector` is on the page and has at least 4.5:1 text contrast
+ * (in whichever theme the page is showing). Polls, because Bootstrap buttons and nav links
+ * fade their colors for 150 ms after a theme switch.
  */
 async function expectReadable(page, selector, label) {
   const found = await page.waitFor(contrastOf(selector), (list) => list.length > 0 && list.every((f) => f.ratio >= 4.5));
   assert.ok(found.length > 0, `${label}: nothing matches ${selector}`);
   const low = found.filter((f) => f.ratio < 4.5);
-  assert.deepEqual(low, [], `${label}: below 4.5:1 in dark mode`);
+  assert.deepEqual(low, [], `${label}: below 4.5:1`);
 }
+
+/* ---------- Map results-list scrolling (desktop) ---------- */
+
+// Where the results list is scrolled, whether the selected button is fully inside the list's
+// visible box, and how far the page itself is scrolled
+const LIST_SCROLL_STATE = `(() => {
+  const list = document.getElementById('placeList');
+  const selected = list.querySelector('.place-btn[aria-current="true"]');
+  const box = list.getBoundingClientRect();
+  const sel = selected && selected.getBoundingClientRect();
+  return {
+    selectedId: selected ? selected.dataset.id : null,
+    selectedInView: !!sel && sel.top >= box.top && sel.bottom <= box.bottom,
+    listScrolled: list.scrollTop > 0,
+    pageY: window.scrollY,
+  };
+})()`;
 
 /* ---------- The tests ---------- */
 
@@ -967,6 +986,35 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       }
     });
 
+    // PH-25: on desktop (Chrome runs at 1280×900) the sidebar fits the window and the results
+    // list scrolls inside it, so the map stays in view. Selecting a place by its pin scrolls
+    // the list to it, never the page.
+    await checkSubtest('map.html: on desktop the list scrolls on its own; a pin scrolls the list, not the page', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      const layout = await page.evaluate(`(() => {
+        const list = document.getElementById('placeList');
+        return { desktop: window.innerWidth >= 992,
+          sidebarFits: list.closest('aside').getBoundingClientRect().height <= window.innerHeight,
+          listScrolls: list.scrollHeight > list.clientHeight };
+      })()`);
+      assert.deepEqual(layout, { desktop: true, sidebarFits: true, listScrolls: true },
+        'desktop layout: the sidebar is no taller than the window and the list scrolls inside it');
+
+      const last = places[places.length - 1];
+      await runSteps(page, [[0, 'pin', last.name]]);
+      await expectEventually(page, LIST_SCROLL_STATE,
+        { selectedId: last.id, selectedInView: true, listScrolled: true, pageY: 0 },
+        `the ${last.name} pin scrolls the list down to its entry; the page stays put`);
+
+      await runSteps(page, [[0, 'pin', places[0].name]]);
+      await expectEventually(page, LIST_SCROLL_STATE,
+        { selectedId: places[0].id, selectedInView: true, listScrolled: false, pageY: 0 },
+        `the ${places[0].name} pin scrolls the list back up to its entry`);
+
+      // The red Save spot button (enabled now) and the red active nav link, in the light theme
+      await expectReadable(page, '#saveSpot, .nav-link, .logo-mark', 'Save spot, nav links and logo (light)');
+    });
+
     // Save spot follows the selected place and saves its id; Directions goes to its lat/lng.
     // The Chrome profile is new for each run, so nothing is saved yet.
     const [spot, other] = places;
@@ -1069,7 +1117,7 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       assert.deepEqual(await page.evaluate(THEME_STATE), DARK_STATE, 'after a click: dark, pressed, sun icon, saved');
       await expectEventually(page, "document.querySelectorAll('#diningNow .status-pill').length",
         dining.locations.length, 'one OPEN/CLOSED pill per "Dining right now" row');
-      await expectReadable(page, '.btn-outline-hub, #themeToggle, .nav-link, #diningNow .status-pill', 'Dashboard');
+      await expectReadable(page, '.btn-outline-hub, #themeToggle, .nav-link, .logo-mark, #diningNow .status-pill', 'Dashboard');
     });
 
     // Each page below is a new tab, i.e. a fresh load that has to pick up the saved choice
