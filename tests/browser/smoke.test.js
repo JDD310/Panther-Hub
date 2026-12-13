@@ -242,6 +242,9 @@ const CDN_TYPES = new Set(['Script', 'Stylesheet']);
 
 /**
  * Open a page in a new tab and wait for its "load" event, collecting problems as they happen.
+ * @param {object} [options]
+ * @param {boolean} [options.reducedMotion] - emulate prefers-reduced-motion: reduce
+ * @param {string} [options.initScript] - JavaScript that runs in the page before any of its own scripts
  * @returns {Promise<{
  *   errors: string[], cdnFailures: string[], loadTimedOut: boolean,
  *   evaluate: (expr: string) => Promise<any>,
@@ -250,7 +253,7 @@ const CDN_TYPES = new Set(['Script', 'Stylesheet']);
  *   close: () => Promise<void>,
  * }>}
  */
-async function openPage(cdp, origin, file, { reducedMotion = false } = {}) {
+async function openPage(cdp, origin, file, { reducedMotion = false, initScript = null } = {}) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const page = {
     errors: [], // uncaught JS errors + failed same-site requests: always real failures
@@ -314,6 +317,8 @@ async function openPage(cdp, origin, file, { reducedMotion = false } = {}) {
       { name: 'prefers-color-scheme', value: 'light' },
       { name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' },
     ] }, sessionId);
+    // Added before navigating, so it is in place for the page's own load-time code (e.g. FAKE_WEATHER)
+    if (initScript) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript }, sessionId);
     await cdp.send('Page.navigate', { url: `${origin}/${file}` }, sessionId);
     // A hung CDN file can stop "load" from ever firing; note it and let the checks (and retry logic) decide.
     page.loadTimedOut = await Promise.race([loadedPromise.then(() => false), wait(LOAD_TIMEOUT_MS).then(() => true)]);
@@ -813,6 +818,21 @@ async function expectReadable(page, selector, label) {
 }
 
 /* ---------- Accessibility helpers (PH-27) ---------- */
+
+// An initScript that stands in for Open-Meteo from the page's first request on: each weather
+// request answers with window.weatherReply (an Error fails it, an object is the forecast JSON).
+// The Dashboard's own load-time request goes through it too, so no real response can arrive
+// mid-check and replace the card. (Patching fetch after "load" raced that request: on a slow
+// network it landed after the test's loadWeather() and removed the Retry button.)
+const FAKE_WEATHER = `(() => {
+  const realFetch = window.fetch;
+  window.weatherReply = new Error('offline (test)');
+  window.fetch = (url, ...rest) => {
+    if (!String(url).includes('open-meteo')) return realFetch(url, ...rest);
+    const reply = window.weatherReply;
+    return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(new Response(JSON.stringify(reply)));
+  };
+})();`;
 
 // The focused element: id (or tag + first class), and whether it shows the site's focus ring
 const FOCUSED = `(() => {
@@ -1587,13 +1607,8 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
     }
 
     await checkSubtest('index.html: after Retry, focus stays in the weather card', 'index.html', async (page) => {
-      // Make the weather request fail inside the page (no network tricks), then show the error state
-      await page.evaluate(`(() => {
-        window.realFetch = window.fetch;
-        window.fetch = (url, ...rest) => (String(url).includes('open-meteo')
-          ? Promise.reject(new Error('offline (test)')) : window.realFetch(url, ...rest));
-        return loadWeather();
-      })()`);
+      // FAKE_WEATHER fails the page's own load-time request, so the card opens on the error state
+      await expectEventually(page, "!!document.getElementById('weatherRetry')", true, 'the weather card shows Retry');
       await page.evaluate("document.getElementById('weatherRetry').focus()");
       await page.press('Enter');
       await expectEventually(page, '(' + FOCUSED + ').id', 'weatherRetry',
@@ -1601,16 +1616,14 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       // Now answer with a made-up forecast, so the check doesn't depend on Open-Meteo being up
       await page.evaluate(`(() => {
         const days = 5;
-        const forecast = { current: { temperature_2m: 60, weather_code: 1 }, daily: {
+        window.weatherReply = { current: { temperature_2m: 60, weather_code: 1 }, daily: {
           time: Array.from({ length: days }, (_, i) => \`2026-01-0\${i + 1}\`),
           temperature_2m_max: Array(days).fill(65), temperature_2m_min: Array(days).fill(45), weather_code: Array(days).fill(1) } };
-        window.fetch = (url, ...rest) => (String(url).includes('open-meteo')
-          ? Promise.resolve(new Response(JSON.stringify(forecast))) : window.realFetch(url, ...rest));
       })()`);
       await page.press(' ');
       await expectEventually(page, "!!document.querySelector('#weatherBody .weather-now')", true, 'the weather loads');
       assert.equal((await page.evaluate(FOCUSED)).id, 'weatherTitle', 'Retry works: focus rests on the card heading');
-    });
+    }, { initScript: FAKE_WEATHER });
 
     await checkSubtest('map.html: pins are named buttons that answer Enter and Space', 'map.html', async (page) => {
       await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
