@@ -168,16 +168,19 @@ function renderList(list) {
 }
 
 /**
- * Scroll the results list (never the page) so the selected place's button is in view.
+ * Scroll the results list so the selected place's button is in view, then, only if it is
+ * still outside the window, scroll the page just enough to show it.
  * On desktop the list scrolls inside its own box (styles.css), so a pin click could
- * highlight a place that is out of sight further down. scrollIntoView() would also
- * scroll the page and move the map, so this changes only the list's own scrollTop.
- * On phones the list doesn't scroll, so nothing moves.
+ * highlight a place that is out of sight further down. scrollIntoView() would scroll the
+ * page whenever the button isn't flush with its edge, so the list's own scrollTop is moved
+ * first. The page only moves on a short window, where the bottom of the list sits below the
+ * window's edge (styles.css). On phones and tablets the list doesn't scroll on its own and
+ * sits under the map, so nothing moves (scrolling to it would take the map off screen).
  */
 function scrollListToSelected() {
   const list = document.getElementById('placeList');
   const button = list.querySelector('.place-btn[aria-current="true"]');
-  if (!button || list.scrollHeight <= list.clientHeight) return;
+  if (!button || getComputedStyle(list).overflowY !== 'auto') return;
   const margin = 8; // keep the button's border and focus ring clear of the edge
   const listBox = list.getBoundingClientRect();
   const box = button.getBoundingClientRect();
@@ -185,6 +188,13 @@ function scrollListToSelected() {
     list.scrollTop -= listBox.top + margin - box.top;
   } else if (box.bottom > listBox.bottom - margin) {
     list.scrollTop += box.bottom - (listBox.bottom - margin);
+  }
+
+  const shown = button.getBoundingClientRect();
+  if (shown.bottom > window.innerHeight - margin) {
+    window.scrollBy(0, shown.bottom - (window.innerHeight - margin));
+  } else if (shown.top < margin) {
+    window.scrollBy(0, shown.top - margin);
   }
 }
 
