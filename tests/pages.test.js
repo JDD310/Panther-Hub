@@ -81,6 +81,26 @@ PAGES.forEach((page) => {
     assert.ok(scripts.length >= 2, 'expected a page-specific script after common.js');
   });
 
+  test(`${page}: common.js loads in <head> so the saved theme applies before the page is drawn`, () => {
+    const head = html.slice(0, html.indexOf('</head>'));
+    assert.match(head, /<script src="js\/common\.js"><\/script>/, 'common.js should be a plain (not async/defer) <script> in <head>');
+    assert.ok(head.indexOf('js/common.js') > head.indexOf('css/styles.css'), 'common.js should come after the stylesheets');
+  });
+
+  test(`${page}: dark-mode toggle is a labelled toggle button with a moon icon`, () => {
+    const tag = (html.match(/<button\b[^>]*id="themeToggle"[^>]*>/) || [''])[0];
+    assert.ok(tag, 'missing #themeToggle');
+    assert.match(tag, /\saria-label="[^"]+"/, '#themeToggle needs an aria-label (it is icon-only)');
+    assert.match(tag, /\saria-pressed="false"/, '#themeToggle should start with aria-pressed="false"');
+    assert.match(html.slice(html.indexOf(tag)), /^[^]*?<i class="bi bi-moon" aria-hidden="true"><\/i>\s*<\/button>/, 'moon icon inside the toggle');
+  });
+
+  test(`${page}: no .btn-dark / .btn-outline-dark (unreadable in dark mode; use .btn-hub / .btn-outline-hub)`, () => {
+    [html, scriptText].forEach((text) => {
+      assert.doesNotMatch(text, /\bbtn-(outline-)?dark\b/, `${page} or its scripts use a dark-only button class`);
+    });
+  });
+
   test(`${page}: every getElementById in its scripts finds an element`, () => {
     const lookedUp = [...scriptText.matchAll(/getElementById\(\s*'([^']+)'\s*\)/g)].map((m) => m[1]);
     const missing = [...new Set(lookedUp)].filter((id) => !allIds.has(id));

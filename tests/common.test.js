@@ -1,12 +1,13 @@
 /* =====================================================================
    common.test.js — unit tests for the shared helpers in js/common.js
-   (time formatting, open/closed logic, countdown text, storage, escaping)
+   (time formatting, open/closed logic, countdown text, storage, escaping,
+   the dark/light theme choice)
    Run: node --test "tests/*.test.js"
    ===================================================================== */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadBrowserScripts, fakeStorage, normalizeSpaces, readJSON } = require('./helpers');
+const { loadBrowserScripts, fakeStorage, fakeMatchMedia, normalizeSpaces, readJSON } = require('./helpers');
 
 const get = loadBrowserScripts(['js/common.js']);
 const formatCountdown = get('formatCountdown');
@@ -173,4 +174,59 @@ test('loadJSON / saveJSON round-trip, and fall back when storage is blocked', ()
   const blocked = loadBrowserScripts(['js/common.js'], { localStorage: fakeStorage({ broken: true }) });
   assert.doesNotThrow(() => blocked('saveJSON')('ph-test', { a: 1 }));
   assert.equal(blocked('loadJSON')('ph-test', 'fallback'), 'fallback');
+});
+
+/* ---------- Theme (dark mode) ---------- */
+
+const THEME_ATTR = "document.documentElement.getAttribute('data-bs-theme')";
+
+/** Storage that already holds a saved theme value (stored as JSON, like saveJSON does). */
+const storageWithTheme = (value) => {
+  const storage = fakeStorage();
+  storage.setItem('ph-theme', JSON.stringify(value));
+  return storage;
+};
+
+test('resolveTheme: a saved choice wins, otherwise the OS setting decides', () => {
+  const resolveTheme = get('resolveTheme');
+  assert.equal(resolveTheme('dark', false), 'dark');
+  assert.equal(resolveTheme('light', true), 'light', 'a saved "light" beats an OS in dark mode');
+  assert.equal(resolveTheme(null, true), 'dark', 'first visit: follow the OS');
+  assert.equal(resolveTheme(null, false), 'light');
+  assert.equal(resolveTheme('purple', true), 'dark', 'an unknown saved value counts as no choice');
+  assert.equal(resolveTheme(42, false), 'light');
+});
+
+test('common.js sets <html data-bs-theme> as soon as it loads', () => {
+  const cases = [
+    ['nothing saved, OS light', {}, 'light'],
+    ['nothing saved, OS dark', { matchMedia: fakeMatchMedia(true) }, 'dark'],
+    ['nothing saved, no matchMedia', {}, 'light'],
+    ['saved dark, OS light', { localStorage: storageWithTheme('dark'), matchMedia: fakeMatchMedia(false) }, 'dark'],
+    ['saved light, OS dark', { localStorage: storageWithTheme('light'), matchMedia: fakeMatchMedia(true) }, 'light'],
+    ['storage blocked, OS dark', { localStorage: fakeStorage({ broken: true }), matchMedia: fakeMatchMedia(true) }, 'dark'],
+  ];
+  cases.forEach(([label, options, expected]) => {
+    assert.equal(loadBrowserScripts(['js/common.js'], options)(THEME_ATTR), expected, label);
+  });
+});
+
+test('toggleTheme flips the theme and saves the choice for the next page', () => {
+  const storage = fakeStorage();
+  const page = loadBrowserScripts(['js/common.js'], { localStorage: storage, matchMedia: fakeMatchMedia(false) });
+  assert.equal(page('toggleTheme')(), 'dark');
+  assert.equal(page(THEME_ATTR), 'dark');
+  assert.equal(storage.getItem('ph-theme'), '"dark"');
+
+  // The next page (or a reload) starts in the saved theme even though the OS is light
+  assert.equal(loadBrowserScripts(['js/common.js'], { localStorage: storage, matchMedia: fakeMatchMedia(false) })(THEME_ATTR), 'dark');
+
+  assert.equal(page('toggleTheme')(), 'light');
+  assert.equal(page(THEME_ATTR), 'light');
+  assert.equal(storage.getItem('ph-theme'), '"light"', 'switching back is saved too, so it beats a dark OS later');
+
+  // Blocked storage: the toggle still works for this page, it just isn't remembered
+  const blocked = loadBrowserScripts(['js/common.js'], { localStorage: fakeStorage({ broken: true }) });
+  assert.doesNotThrow(() => blocked('toggleTheme')());
+  assert.equal(blocked(THEME_ATTR), 'dark');
 });

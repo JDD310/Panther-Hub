@@ -4,8 +4,9 @@
    then exercises the dining filters (search, meal, open now, Clear) and
    the map filters (search + category chips on the list and pins, Clear,
    and quick back-to-back changes keeping every listed pin in view and
-   the map still fitting later filters), Save spot, and the Dashboard's
-   "My saved spots" card linking back to map.html?spot=<id>.
+   the map still fitting later filters), Save spot, the Dashboard's
+   "My saved spots" card linking back to map.html?spot=<id>, and the
+   dark-mode toggle (saved across pages, buttons still readable).
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
@@ -294,6 +295,10 @@ async function openPage(cdp, origin, file) {
   try {
     ({ sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true }));
     await Promise.all(['Runtime.enable', 'Network.enable', 'Page.enable'].map((m) => cdp.send(m, {}, sessionId)));
+    // Headless Chrome follows the host's light/dark setting, which decides the theme on a first
+    // visit (common.js). Pin it to light so the run is the same on a dark-mode laptop and in CI.
+    await cdp.send('Emulation.setEmulatedMedia',
+      { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, sessionId);
     await cdp.send('Page.navigate', { url: `${origin}/${file}` }, sessionId);
     // A hung CDN file can stop "load" from ever firing; note it and let the checks (and retry logic) decide.
     page.loadTimedOut = await Promise.race([loadedPromise.then(() => false), wait(LOAD_TIMEOUT_MS).then(() => true)]);
@@ -632,6 +637,55 @@ async function navigate(page, script, file) {
 
 /** OpenStreetMap directions to a place's coordinates, built here independently of map.js. */
 const osmDirections = (p) => `https://www.openstreetmap.org/directions?to=${p.lat}%2C${p.lng}`;
+
+/* ---------- Dark-mode helpers ---------- */
+
+// The theme on <html>, the toggle's state and icon, and the saved choice
+const THEME_STATE = `(() => {
+  const button = document.getElementById('themeToggle');
+  return {
+    theme: document.documentElement.getAttribute('data-bs-theme'),
+    pressed: button.getAttribute('aria-pressed'),
+    icon: [...button.querySelector('.bi').classList].find((c) => c !== 'bi'),
+    stored: localStorage.getItem('ph-theme'),
+  };
+})()`;
+const DARK_STATE = { theme: 'dark', pressed: 'true', icon: 'bi-sun', stored: '"dark"' };
+
+/**
+ * WCAG contrast ratio of the text color of every element matching `selector` against the
+ * first non-transparent background behind it (the element's own, then its ancestors').
+ * @returns {string} an expression giving [{ name, ratio }]
+ */
+const contrastOf = (selector) => `(() => {
+  const rgba = (c) => c.match(/[\\d.]+/g).map(Number);
+  const lum = (c) => c.slice(0, 3).map((v) => v / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const background = (el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const c = rgba(getComputedStyle(e).backgroundColor);
+      if (c.length < 4 || c[3] > 0) return c;
+    }
+    return [255, 255, 255];
+  };
+  return [...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => {
+    const [hi, lo] = [lum(rgba(getComputedStyle(el).color)), lum(background(el))].sort((a, b) => b - a);
+    const name = (el.getAttribute('aria-label') || el.textContent).trim().replace(/\\s+/g, ' ').slice(0, 40);
+    return { name, ratio: Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100 };
+  });
+})()`;
+
+/**
+ * Assert every element matching `selector` is on the page and has at least 4.5:1 text contrast.
+ * Polls, because Bootstrap buttons and nav links fade their colors for 150 ms after a theme switch.
+ */
+async function expectReadable(page, selector, label) {
+  const found = await page.waitFor(contrastOf(selector), (list) => list.length > 0 && list.every((f) => f.ratio >= 4.5));
+  assert.ok(found.length > 0, `${label}: nothing matches ${selector}`);
+  const low = found.filter((f) => f.ratio < 4.5);
+  assert.deepEqual(low, [], `${label}: below 4.5:1 in dark mode`);
+}
 
 /* ---------- The tests ---------- */
 
@@ -1005,6 +1059,46 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       }
       await expectEventually(page, SAVED_CARD, { links: [], text: SAVED_EMPTY_TEXT },
         `after un-saving ${other.name} on the map, Back shows the empty state`);
+    });
+    // Dark mode (PH-24). Runs last, so every check above ran in the default light theme.
+    // A fresh Chrome profile has no saved choice, and headless Chrome reports a light OS.
+    await checkSubtest('index.html: the dark-mode toggle switches the theme and saves the choice', 'index.html', async (page) => {
+      assert.deepEqual(await page.evaluate(THEME_STATE), { theme: 'light', pressed: 'false', icon: 'bi-moon', stored: null },
+        'first visit with a light OS: light theme, toggle not pressed, moon icon');
+      await page.evaluate("document.getElementById('themeToggle').click()");
+      assert.deepEqual(await page.evaluate(THEME_STATE), DARK_STATE, 'after a click: dark, pressed, sun icon, saved');
+      await expectEventually(page, "document.querySelectorAll('#diningNow .status-pill').length",
+        dining.locations.length, 'one OPEN/CLOSED pill per "Dining right now" row');
+      await expectReadable(page, '.btn-outline-hub, #themeToggle, .nav-link, #diningNow .status-pill', 'Dashboard');
+    });
+
+    // Each page below is a new tab, i.e. a fresh load that has to pick up the saved choice
+    await checkSubtest('dining.html: opens dark; cards, stars, pills and Clear filters stay readable', 'dining.html', async (page) => {
+      assert.deepEqual(await page.evaluate(THEME_STATE), DARK_STATE, 'the saved dark theme carries over');
+      await expectEventually(page, "document.querySelectorAll('#diningCards .status-pill').length",
+        dining.locations.length, 'cards rendered');
+      await expectReadable(page, '.fav-btn', 'favorite stars');
+      await expectReadable(page, '.status-pill', 'OPEN/CLOSED pills');
+      await expectReadable(page, '#hoursBody td, #hoursBody th', 'weekly hours table');
+      await typeSearch(page, 'zzzz no such place');
+      await expectEventually(page, "!!document.getElementById('clearFilters')", true, 'empty state shown');
+      await expectReadable(page, '#clearFilters', 'Clear filters');
+    });
+
+    await checkSubtest('map.html: opens dark; Save spot, Directions, chips and Clear filters stay readable', 'map.html', async (page) => {
+      assert.deepEqual(await page.evaluate(THEME_STATE), DARK_STATE, 'the saved dark theme carries over');
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      await clickPlace(page, spot.id); // enables Save spot and Directions
+      await expectReadable(page, '#saveSpot, #directions', 'Save spot and Directions');
+      await expectReadable(page, '.chip, .place-btn', 'category chips and result list');
+      await typePlaceSearch(page, 'zzzz no such place');
+      await expectEventually(page, "!!document.getElementById('clearFilters')", true, 'empty state shown');
+      await expectReadable(page, '#clearFilters', 'Clear filters');
+
+      // Toggling back is saved too
+      await page.evaluate("document.getElementById('themeToggle').click()");
+      assert.deepEqual(await page.evaluate(THEME_STATE), { theme: 'light', pressed: 'false', icon: 'bi-moon', stored: '"light"' },
+        'clicking again: light, not pressed, moon icon, saved');
     });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.

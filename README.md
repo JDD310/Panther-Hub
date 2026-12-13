@@ -10,11 +10,11 @@ A three-page Campus Life Super App for LaGrange College students: check the weat
 
 | Page | Working now | Coming in the Final release |
 | --- | --- | --- |
-| **Dashboard** (`index.html`) | Greeting + live clock, Open-Meteo weather with 5-day forecast (loading/error/retry), "Dining right now" with live status, "My saved spots" (places saved on the map, each opening the map on that place), quick links | Dark mode |
+| **Dashboard** (`index.html`) | Greeting + live clock, Open-Meteo weather with 5-day forecast (loading/error/retry), "Dining right now" with live status, "My saved spots" (places saved on the map, each opening the map on that place), quick links | — |
 | **Dining** (`dining.html`) | Location cards with OPEN/CLOSED badge + countdown, search / meal / open-now filters with result count and Clear filters, favorite stars saved in localStorage (favorites listed first), weekly hours table with location picker | — |
 | **Campus Map** (`map.html`) | Leaflet + OpenStreetMap map, numbered pins, clickable results list, detail panel with Save spot (saved in localStorage) and Directions link, `map.html?spot=<id>` opens with that place selected, search + category chips that filter the list and pins together (result count, Clear filters, map zooms to fit the results) | — |
 
-The planned features are already visible on the page: the dark-mode toggle has a placeholder click listener.
+On every page, the moon button in the header switches dark mode on and off. The choice is saved in localStorage and used on all three pages; on a first visit the site follows the device's light/dark setting.
 
 ## Tech
 
@@ -30,7 +30,7 @@ index.html          Dashboard
 dining.html         Dining
 map.html            Campus Map
 css/styles.css      theme variables, components, responsive rules
-js/common.js        shared fetch, localStorage, and dining hours logic
+js/common.js        shared fetch, localStorage, dining hours logic, and dark mode (loaded in <head>)
 js/dashboard.js     clock, weather API, dining-now, saved spots
 js/dining.js        dining cards, countdowns, filters, weekly hours table
 js/map.js           Leaflet map, markers, list, detail panel, search + category filters
@@ -63,10 +63,10 @@ node --test "tests/*.test.js"           # unit, data, and page checks (under a s
 node --test "tests/browser/*.test.js"   # loads each page in headless Chrome
 ```
 
-- **Unit tests** (`tests/common.test.js`) cover the shared helpers in `js/common.js`: countdown text, 12-hour times, open/closed status (including overnight blocks and both daylight-saving changes, with the time zone pinned to America/New_York), and localStorage fallbacks. `tests/map.test.js` covers the Campus Map's filter logic (which places a search + category shows) and its chip markup.
+- **Unit tests** (`tests/common.test.js`) cover the shared helpers in `js/common.js`: countdown text, 12-hour times, open/closed status (including overnight blocks and both daylight-saving changes, with the time zone pinned to America/New_York), localStorage fallbacks, and the dark/light theme choice (saved choice, else the device setting). `tests/map.test.js` covers the Campus Map's filter logic (which places a search + category shows) and its chip markup.
 - **Data checks** (`tests/data.test.js`) make sure `data/*.json` has valid times, unique ids, and map coordinates near campus.
-- **Page checks** (`tests/pages.test.js`) catch broken links, missing ids that the scripts look up, unlabeled controls, and unpinned CDN versions.
-- **Smoke test** (`tests/browser/smoke.test.js`) opens all three pages in headless Chrome and fails on any JavaScript error or missing file. On the Dining page it also types in the search box and uses the meal filter, "Open now only", and Clear filters. On the Campus Map it checks that every category chip with several searches shows the same places in the list and on the map, tries Clear filters and the detail panel, and makes quick back-to-back filter changes to check that the map still zooms to fit the listed pins. It needs Chrome installed (set `CHROME_PATH` if it isn't found) and an internet connection for the CDN files; if a CDN file fails to load, the page is reloaded up to twice before the test fails.
+- **Page checks** (`tests/pages.test.js`) catch broken links, missing ids that the scripts look up, unlabeled controls, unpinned CDN versions, and dark-only button classes (`btn-dark`, `btn-outline-dark`; use `btn-hub` / `btn-outline-hub`).
+- **Smoke test** (`tests/browser/smoke.test.js`) opens all three pages in headless Chrome and fails on any JavaScript error or missing file. On the Dining page it also types in the search box and uses the meal filter, "Open now only", and Clear filters. On the Campus Map it checks that every category chip with several searches shows the same places in the list and on the map, tries Clear filters and the detail panel, and makes quick back-to-back filter changes to check that the map still zooms to fit the listed pins. Last, it turns on dark mode, checks that the other pages open dark, and checks that their buttons, pills, and stars keep at least 4.5:1 contrast. It needs Chrome installed (set `CHROME_PATH` if it isn't found) and an internet connection for the CDN files; if a CDN file fails to load, the page is reloaded up to twice before the test fails.
 
 To run the fast tests on your staged changes before every commit, turn on the pre-commit hook once:
 

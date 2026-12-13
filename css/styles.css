@@ -12,8 +12,8 @@
    ===================================================================== */
 
 /* ---------- 1. Theme variables ----------
-   One place to change the look. Dark-mode values (FINAL 07) will
-   override these under [data-bs-theme="dark"]. */
+   One place to change the look. The dark-mode values below override these
+   when common.js sets <html data-bs-theme="dark">. */
 :root {
   --ph-accent: #1d4ed8;        /* blue accent from the wireframes */
   --ph-accent-contrast: #ffffff;
@@ -32,17 +32,21 @@
   --ph-touch: 44px;            /* minimum touch-target size */
 }
 
-/* Placeholder dark palette so the toggle has something to switch to later */
+/* Dark palette. The surfaces match Bootstrap's own dark backgrounds (body/card
+   #212529, tertiary #2b3035) so our chips, rows and list buttons sit flush on
+   Bootstrap cards. Ratios are against #212529 / #2b3035; all pass WCAG AA 4.5:1. */
 [data-bs-theme="dark"] {
-  --ph-text: #f1f1f1;
-  --ph-muted: #b5b5b5;
-  --ph-border: #d0d0d0;
-  --ph-border-soft: #6b6b6b;
-  --ph-surface: #1b1b1f;
-  --ph-surface-alt: #2a2a30;
-  --ph-accent: #7aa2ff;
+  --ph-text: #f1f1f1;          /* 13.7:1 / 11.8:1 */
+  --ph-muted: #b5b5b5;         /* 7.5:1 / 6.5:1 */
+  --ph-border: #d0d0d0;        /* 10:1, also the fill of pressed chips and the active nav link */
+  --ph-border-soft: #6b6b6b;   /* decorative row dividers only */
+  --ph-surface: #212529;
+  --ph-surface-alt: #2b3035;
+  --ph-accent: #7aa2ff;        /* 6.2:1 */
   --ph-accent-contrast: #0b0b0b;
-  --ph-fav: #fbbf24;
+  --ph-open: #4ade80;          /* 8.9:1 — the dark green is unreadable on a dark card */
+  --ph-closed: #ff8a8a;        /* 6.8:1 */
+  --ph-fav: #fbbf24;           /* 9.2:1 */
 }
 
 /* ---------- 2. Base + shared header/footer ---------- */
@@ -111,6 +115,40 @@ body {
   justify-content: center;
   padding: 0;
   border-width: 2px;
+}
+
+/* Theme-aware buttons: use these instead of .btn-dark / .btn-outline-dark.
+   Bootstrap keeps those two dark in dark mode (about 1.1:1 on the dark page), while
+   these follow the --ph-* variables: dark on light, then light on dark.
+   .btn-hub is filled (like .btn-dark), .btn-outline-hub is outlined (like .btn-outline-dark). */
+.btn-hub,
+.btn-outline-hub {
+  --bs-btn-border-color: var(--ph-border);
+  --bs-btn-hover-color: var(--ph-surface);
+  --bs-btn-hover-bg: var(--ph-border);
+  --bs-btn-hover-border-color: var(--ph-border);
+  --bs-btn-active-color: var(--ph-surface);
+  --bs-btn-active-bg: var(--ph-border);
+  --bs-btn-active-border-color: var(--ph-border);
+  --bs-btn-focus-shadow-rgb: var(--bs-emphasis-color-rgb);
+  --bs-btn-disabled-border-color: var(--ph-border);
+}
+.btn-hub {
+  --bs-btn-color: var(--ph-surface);
+  --bs-btn-bg: var(--ph-border);
+  /* A filled button needs a visible hover: mix a little of the page color in (9.9:1 light, 7.7:1 dark) */
+  --bs-btn-hover-bg: color-mix(in srgb, var(--ph-border) 85%, var(--ph-surface));
+  --bs-btn-hover-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-active-bg: var(--bs-btn-hover-bg);
+  --bs-btn-active-border-color: var(--bs-btn-hover-bg);
+  --bs-btn-disabled-color: var(--ph-surface);
+  --bs-btn-disabled-bg: var(--ph-border);
+}
+.btn-outline-hub {
+  --bs-btn-color: var(--ph-text);
+  --bs-btn-bg: transparent;
+  --bs-btn-disabled-color: var(--ph-text);
+  --bs-btn-disabled-bg: transparent;
 }
 
 /* Outlined card used across all pages */
@@ -303,7 +341,7 @@ body {
 }
 
 /* Favorited star: the filled icon is the main cue; the amber color is extra.
-   Setting Bootstrap's button variable (not `color`) keeps the white hover state. */
+   Setting Bootstrap's button variable (not `color`) keeps .btn-outline-hub's hover colors. */
 .fav-btn[aria-pressed="true"] {
   --bs-btn-color: var(--ph-fav);
 }
@@ -344,7 +382,8 @@ body {
   z-index: 0; /* keeps the map below the Bootstrap navbar dropdown */
 }
 
-/* Numbered pins built with L.divIcon in map.js */
+/* Numbered pins built with L.divIcon in map.js. Fixed black/white on purpose (not
+   --ph-* variables): the OpenStreetMap tiles stay light in dark mode too. */
 .map-pin {
   display: flex;
   align-items: center;

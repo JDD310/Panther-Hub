@@ -46,7 +46,7 @@ function cardHTML(location) {
               <p class="small text-body-secondary mb-0">${escapeHTML(location.kind)}</p>
             </div>
             <!-- Favorite star: toggleFavorite() handles clicks (via initFavorites) -->
-            <button type="button" class="btn btn-outline-dark icon-btn fav-btn"
+            <button type="button" class="btn btn-outline-hub icon-btn fav-btn"
                     aria-label="${escapeHTML(fav.label)}" aria-pressed="${fav.pressed}">
               <i class="bi ${fav.icon}" aria-hidden="true"></i>
             </button>
@@ -73,7 +73,7 @@ function renderCards(list) {
       <div class="col-12">
         <div class="saved-empty d-flex flex-wrap align-items-center gap-3">
           <span>No dining spots match your filters.</span>
-          <button type="button" class="btn btn-outline-dark clear-filters-btn" id="clearFilters">
+          <button type="button" class="btn btn-outline-hub clear-filters-btn" id="clearFilters">
             <i class="bi bi-x-circle" aria-hidden="true"></i> Clear filters
           </button>
         </div>

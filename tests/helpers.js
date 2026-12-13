@@ -2,8 +2,8 @@
    helpers.js — shared test utilities (no npm packages needed)
      - ROOT / PAGES / readText / readJSON: paths into the site
      - loadBrowserScripts(): run the real js/*.js files inside a Node `vm`
-       sandbox with a tiny fake `document`, so pure logic can be tested
-       without a browser
+       sandbox with a tiny fake `document` (and optionally a fake
+       `matchMedia`), so pure logic can be tested without a browser
    ===================================================================== */
 
 const fs = require('node:fs');
@@ -52,16 +52,41 @@ function fakeStorage({ broken = false } = {}) {
   };
 }
 
+/** Minimal stand-in for <html>: common.js sets data-bs-theme on it as soon as it loads. */
+function fakeRoot() {
+  const attrs = new Map([['data-bs-theme', 'light']]); // the pages' default
+  return {
+    getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
+    setAttribute: (name, value) => { attrs.set(name, String(value)); },
+  };
+}
+
+/**
+ * A matchMedia() that reports the OS dark-mode setting.
+ * @param {boolean} dark - does the fake OS ask for dark mode?
+ */
+function fakeMatchMedia(dark) {
+  return (query) => ({
+    matches: query === '(prefers-color-scheme: dark)' && dark,
+    addEventListener() {},
+  });
+}
+
 /**
  * Load browser scripts (e.g. ['js/common.js']) into a fresh sandbox.
- * @returns {(name: string) => any} get(name) returns a top-level function/const
+ * Pass matchMedia (e.g. fakeMatchMedia(true)) to simulate the OS theme; without it
+ * the sandbox has no matchMedia at all, like a browser that can't tell.
+ * @returns {(name: string) => any} get(name) returns a top-level function/const,
+ *   or the value of any expression, e.g. get("document.documentElement.getAttribute('data-bs-theme')")
  */
-function loadBrowserScripts(files, { localStorage = fakeStorage() } = {}) {
+function loadBrowserScripts(files, { localStorage = fakeStorage(), matchMedia } = {}) {
   const context = vm.createContext({
     console,
     localStorage,
     URLSearchParams, // a browser global that a bare vm context doesn't have
+    ...(matchMedia ? { matchMedia } : {}),
     document: {
+      documentElement: fakeRoot(),
       createElement: fakeElement,
       addEventListener() {},
       querySelectorAll: () => [],
@@ -80,4 +105,4 @@ function normalizeSpaces(str) {
   return str.replace(/[  ]/g, ' ');
 }
 
-module.exports = { ROOT, PAGES, readText, readJSON, loadBrowserScripts, fakeStorage, normalizeSpaces };
+module.exports = { ROOT, PAGES, readText, readJSON, loadBrowserScripts, fakeStorage, fakeMatchMedia, normalizeSpaces };
