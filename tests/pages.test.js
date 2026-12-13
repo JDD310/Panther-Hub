@@ -1,0 +1,104 @@
+/* =====================================================================
+   pages.test.js — static checks on the three HTML pages and their scripts:
+   valid structure, no broken local links, every id the JS looks up exists,
+   labels/ARIA point at real elements, CDN versions are pinned.
+   Run: node --test "tests/*.test.js"
+   ===================================================================== */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { ROOT, PAGES, readText } = require('./helpers');
+
+/** All values of one attribute in an HTML (or JS template) string. */
+const attrValues = (html, attr) =>
+  [...html.matchAll(new RegExp(`\\s${attr}="([^"]*)"`, 'g'))].map((m) => m[1]);
+
+/** Local (same-site) script files a page loads, in order. */
+const localScripts = (html) => attrValues(html, 'src').filter((s) => s.endsWith('.js') && !/^https?:/.test(s));
+
+const isExternal = (url) => /^(https?:)?\/\//.test(url) || /^(mailto|tel|data):/.test(url);
+
+test('every js/*.js file parses', () => {
+  fs.readdirSync(path.join(ROOT, 'js')).filter((f) => f.endsWith('.js')).forEach((f) => {
+    assert.doesNotThrow(() => new vm.Script(readText(`js/${f}`), { filename: f }), `js/${f} has a syntax error`);
+  });
+});
+
+PAGES.forEach((page) => {
+  const html = readText(page);
+  const scripts = localScripts(html);
+  const scriptText = scripts.map(readText).join('\n');
+  const htmlIds = attrValues(html, 'id');
+  // Ids the page's own scripts create (e.g. id="clearFilters" inside a template string)
+  const allIds = new Set([...htmlIds, ...attrValues(scriptText, 'id')]);
+
+  test(`${page}: document basics`, () => {
+    assert.match(html, /^<!doctype html>/i, 'should start with <!doctype html>');
+    assert.match(html, /<html[^>]*\slang="en"/, '<html> needs lang="en"');
+    assert.match(html, /<meta charset="utf-8">/i, 'needs <meta charset="utf-8">');
+    assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/, 'needs the responsive viewport meta');
+    assert.match(html, /<title>[^<]+<\/title>/, 'needs a non-empty <title>');
+    assert.match(html, /<meta name="description" content="[^"]+">/, 'needs a meta description');
+    assert.equal((html.match(/<h1[\s>]/g) || []).length, 1, 'should have exactly one <h1>');
+    assert.match(html, /<main id="main"/, 'needs <main id="main"> for the skip link');
+  });
+
+  test(`${page}: ids are unique`, () => {
+    const dupes = htmlIds.filter((id, i) => htmlIds.indexOf(id) !== i);
+    assert.deepEqual(dupes, [], `duplicate ids: ${dupes.join(', ')}`);
+  });
+
+  test(`${page}: navbar links to all pages and marks itself current`, () => {
+    PAGES.forEach((p) => assert.ok(html.includes(`href="${p}"`), `missing nav link to ${p}`));
+    const current = [...html.matchAll(/aria-current="page" href="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(current, [page], 'exactly one nav link should have aria-current="page", pointing at this page');
+  });
+
+  test(`${page}: local links, scripts, and stylesheets exist`, () => {
+    [...attrValues(html, 'href'), ...attrValues(html, 'src')]
+      .filter((url) => url && !isExternal(url))
+      .forEach((url) => {
+        if (url.startsWith('#')) {
+          if (url.length > 1) assert.ok(allIds.has(url.slice(1)), `in-page link ${url} has no matching id`);
+          return;
+        }
+        const file = url.split(/[?#]/)[0];
+        assert.ok(fs.existsSync(path.join(ROOT, file)), `${url} does not exist`);
+      });
+  });
+
+  test(`${page}: CDN assets are pinned to an exact version`, () => {
+    [...attrValues(html, 'href'), ...attrValues(html, 'src')]
+      .filter((url) => /cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com/.test(url))
+      .forEach((url) => assert.match(url, /@\d+\.\d+\.\d+\//, `${url} should pin an exact version (pkg@x.y.z)`));
+  });
+
+  test(`${page}: common.js loads first, before the page script`, () => {
+    assert.equal(scripts[0], 'js/common.js', `local scripts: ${scripts.join(', ')}`);
+    assert.ok(scripts.length >= 2, 'expected a page-specific script after common.js');
+  });
+
+  test(`${page}: every getElementById in its scripts finds an element`, () => {
+    const lookedUp = [...scriptText.matchAll(/getElementById\(\s*'([^']+)'\s*\)/g)].map((m) => m[1]);
+    const missing = [...new Set(lookedUp)].filter((id) => !allIds.has(id));
+    assert.deepEqual(missing, [], `ids used in ${scripts.join(', ')} but missing from ${page}: ${missing.join(', ')}`);
+  });
+
+  test(`${page}: labels and ARIA references point at real elements`, () => {
+    ['for', 'aria-labelledby', 'aria-describedby', 'aria-controls'].forEach((attr) => {
+      attrValues(html, attr).flatMap((v) => v.split(/\s+/)).forEach((id) => {
+        assert.ok(allIds.has(id), `${attr}="${id}" has no matching id`);
+      });
+    });
+  });
+
+  test(`${page}: images have alt text and new-tab links are safe`, () => {
+    (html.match(/<img\b[^>]*>/g) || []).forEach((tag) => assert.match(tag, /\salt="/, `${tag} needs an alt attribute`));
+    (html.match(/<a\b[^>]*target="_blank"[^>]*>/g) || []).forEach((tag) => {
+      assert.match(tag, /rel="[^"]*noopener/, `${tag} should have rel="noopener"`);
+    });
+  });
+});

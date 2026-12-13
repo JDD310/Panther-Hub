@@ -1,0 +1,176 @@
+/* =====================================================================
+   common.test.js — unit tests for the shared helpers in js/common.js
+   (time formatting, open/closed logic, countdown text, storage, escaping)
+   Run: node --test "tests/*.test.js"
+   ===================================================================== */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadBrowserScripts, fakeStorage, normalizeSpaces, readJSON } = require('./helpers');
+
+const get = loadBrowserScripts(['js/common.js']);
+const formatCountdown = get('formatCountdown');
+const formatHHMM = get('formatHHMM');
+const isOpenNow = get('isOpenNow');
+const nextChange = get('nextChange');
+const escapeHTML = get('escapeHTML');
+
+// Fixed dates (local time, America/New_York): Mon 14 Dec 2026 … Sun 20 Dec 2026
+const at = (day, hh, mm = 0) => new Date(2026, 11, day, hh, mm);
+const MON = 14; const TUE = 15; const WED = 16; const FRI = 18; const SAT = 19;
+
+// A made-up location that covers the tricky cases: two blocks, an empty day, an overnight block.
+const sample = {
+  id: 'sample',
+  hours: {
+    mon: [
+      { meal: 'Breakfast', open: '07:30', close: '10:00' },
+      { meal: 'Lunch', open: '11:00', close: '14:00' },
+    ],
+    tue: [{ meal: 'Breakfast', open: '07:30', close: '10:00' }],
+    wed: [],
+    fri: [{ meal: 'Late night', open: '20:00', close: '01:00' }],
+  },
+};
+
+test('formatCountdown rounds up to whole minutes and formats hours', () => {
+  assert.equal(formatCountdown(0), '<1m');
+  assert.equal(formatCountdown(-5000), '<1m');
+  assert.equal(formatCountdown(30 * 1000), '1m');
+  assert.equal(formatCountdown(42 * 60000), '42m');
+  assert.equal(formatCountdown(60 * 60000), '1h');
+  assert.equal(formatCountdown(135 * 60000), '2h 15m');
+});
+
+test('formatHHMM turns 24-hour JSON times into 12-hour clock text', () => {
+  assert.equal(normalizeSpaces(formatHHMM('07:30')), '7:30 AM');
+  assert.equal(normalizeSpaces(formatHHMM('17:00')), '5:00 PM');
+  assert.equal(normalizeSpaces(formatHHMM('00:15')), '12:15 AM');
+  assert.equal(normalizeSpaces(formatHHMM('12:00')), '12:00 PM');
+});
+
+test('isOpenNow: open inside a block, closed at the exact closing minute', () => {
+  assert.equal(isOpenNow(sample, at(MON, 7, 30)).open, true, 'opens on the minute');
+  assert.equal(isOpenNow(sample, at(MON, 8)).block.meal, 'Breakfast');
+  assert.equal(isOpenNow(sample, at(MON, 10)).open, false, 'closing time is exclusive');
+  assert.equal(isOpenNow(sample, at(MON, 10, 30)).open, false, 'gap between meals');
+  assert.equal(isOpenNow(sample, at(WED, 12)).open, false, 'empty day');
+});
+
+test('isOpenNow: an overnight block stays open past midnight into the next day', () => {
+  assert.equal(isOpenNow(sample, at(FRI, 23, 30)).open, true);
+  assert.equal(isOpenNow(sample, at(SAT, 0, 30)).open, true, 'Friday block still open Saturday 12:30 AM');
+  assert.equal(isOpenNow(sample, at(SAT, 1)).open, false);
+});
+
+test('nextChange describes the next open/close event', () => {
+  assert.equal(nextChange(sample, at(MON, 9, 18)).text, 'Breakfast ends in 42m');
+  assert.equal(nextChange(sample, at(MON, 10, 30)).text, 'Lunch starts in 30m');
+  assert.equal(normalizeSpaces(nextChange(sample, at(MON, 15)).text), 'Opens tomorrow at 7:30 AM');
+  assert.equal(normalizeSpaces(nextChange(sample, at(TUE, 12)).text), 'Opens Friday at 8:00 PM');
+  assert.equal(nextChange(sample, at(SAT, 0, 30)).text, 'Late night ends in 30m');
+
+  const none = nextChange({ hours: {} }, at(MON, 12));
+  assert.equal(none.text, 'No upcoming hours posted');
+  assert.equal(none.ms, Infinity);
+});
+
+const HOUR_MS = 60 * 60 * 1000;
+
+// Weeks to sweep hour by hour. The two DST weeks start the day before the US
+// clock change (America/New_York): spring forward Sun 8 Mar 2026 2:00 AM → 3:00 AM,
+// fall back Sun 1 Nov 2026 2:00 AM → 1:00 AM.
+const SWEEP_WEEKS = [
+  { name: 'a normal week', start: new Date(2026, 11, MON, 0, 5) },
+  { name: 'the spring-forward week', start: new Date(2026, 2, 7, 0, 5) },
+  { name: 'the fall-back week', start: new Date(2026, 9, 31, 0, 5) },
+];
+
+test('the pinned America/New_York time zone is in effect, with both 2026 DST changes', () => {
+  // If TZ weren't applied, these offsets would be the machine's, and the DST sweeps below would test nothing.
+  assert.equal(new Date(2026, 2, 7, 12).getTimezoneOffset(), 300, 'EST (UTC-5) before spring forward');
+  assert.equal(new Date(2026, 2, 8, 12).getTimezoneOffset(), 240, 'EDT (UTC-4) after spring forward');
+  assert.equal(new Date(2026, 9, 31, 12).getTimezoneOffset(), 240, 'EDT before fall back');
+  assert.equal(new Date(2026, 10, 1, 12).getTimezoneOffset(), 300, 'EST after fall back');
+});
+
+SWEEP_WEEKS.forEach(({ name, start }) => {
+  test(`nextChange agrees with isOpenNow for the real dining.json, every hour of ${name}`, () => {
+    const { locations } = readJSON('data/dining.json');
+    // Every posted open/close time, as minutes after midnight, to check events land on a posted wall-clock time
+    const postedMinutes = (loc) => new Set(Object.values(loc.hours).flat()
+      .flatMap((b) => [b.open, b.close])
+      .map((hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))));
+
+    locations.forEach((loc) => {
+      const posted = postedMinutes(loc);
+      // Step in real elapsed hours (not wall-clock hours), so a DST week has a
+      // skipped 2 AM in spring and a repeated 1 AM in the fall.
+      for (let step = 0; step < 7 * 24; step += 1) {
+        const now = new Date(start.getTime() + step * HOUR_MS);
+        const change = nextChange(loc, now);
+        const where = `${loc.id} at ${now}`;
+        assert.equal(typeof change.text, 'string', where);
+        assert.ok(change.text.length > 0, where);
+        assert.equal(change.open, isOpenNow(loc, now).open, `open state agrees: ${where}`);
+        if (change.at) {
+          assert.ok(change.ms > 0, `next change is in the future: ${where}`);
+          assert.equal(change.ms, change.at - now, `ms is the real time until the change: ${where}`);
+          const atMinutes = change.at.getHours() * 60 + change.at.getMinutes();
+          assert.ok(posted.has(atMinutes), `next change lands on a posted time, not an hour off: ${where}`);
+        }
+      }
+    });
+  });
+});
+
+test('nextChange and isOpenNow use wall-clock hours across a DST change', () => {
+  // Made-up location: Sunday breakfast, and a Saturday-night block that runs past 2 AM.
+  const weekend = {
+    hours: {
+      sat: [{ meal: 'Late night', open: '23:00', close: '03:00' }],
+      sun: [{ meal: 'Breakfast', open: '09:00', close: '10:00' }],
+    },
+  };
+
+  // Sat 8 PM → Sun 9 AM is 13 wall-clock hours: 12 real hours in spring, 14 in the fall.
+  const spring = nextChange(weekend, new Date(2026, 2, 7, 20, 0));
+  assert.equal(spring.ms, 3 * HOUR_MS, 'until Late night (11 PM) is unaffected');
+  const springBreakfast = nextChange(weekend, new Date(2026, 2, 8, 3, 0));
+  assert.equal(springBreakfast.text, 'Breakfast starts in 6h', '3 AM → 9 AM on spring-forward day');
+  assert.equal(springBreakfast.at.getHours(), 9);
+  const springLong = nextChange({ hours: { sun: weekend.hours.sun } }, new Date(2026, 2, 7, 20, 0));
+  assert.equal(springLong.ms, 12 * HOUR_MS, 'spring forward: one hour shorter');
+  assert.equal(springLong.at.getHours(), 9, 'still opens at 9 AM wall-clock time');
+
+  const fallLong = nextChange({ hours: { sun: weekend.hours.sun } }, new Date(2026, 9, 31, 20, 0));
+  assert.equal(fallLong.ms, 14 * HOUR_MS, 'fall back: one hour longer');
+  assert.equal(fallLong.at.getHours(), 9);
+
+  // The Saturday-night block ends at 3 AM wall-clock time on both DST Sundays.
+  assert.equal(isOpenNow(weekend, new Date(2026, 2, 8, 1, 30)).open, true, 'spring: open at 1:30 AM');
+  assert.equal(isOpenNow(weekend, new Date(2026, 2, 8, 3, 0)).open, false, 'spring: closed at 3:00 AM');
+  assert.equal(nextChange(weekend, new Date(2026, 2, 8, 1, 0)).ms, HOUR_MS,
+    'spring: 1 AM → 3 AM is one real hour (2 AM is skipped)');
+  assert.equal(nextChange(weekend, new Date(2026, 10, 1, 0, 0)).ms, 4 * HOUR_MS,
+    'fall: midnight → 3 AM is four real hours (1 AM happens twice)');
+  assert.equal(isOpenNow(weekend, new Date(2026, 10, 1, 3, 0)).open, false, 'fall: closed at 3:00 AM');
+});
+
+test('escapeHTML escapes markup characters and handles null', () => {
+  assert.equal(escapeHTML('<b>Tom & Jerry</b>'), '&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;');
+  assert.equal(escapeHTML(null), '');
+  assert.equal(escapeHTML(undefined), '');
+});
+
+test('loadJSON / saveJSON round-trip, and fall back when storage is blocked', () => {
+  const ok = loadBrowserScripts(['js/common.js']);
+  assert.deepEqual(ok('loadJSON')('missing', ['fallback']), ['fallback']);
+  ok('saveJSON')('ph-test', { a: 1 });
+  // The object is created inside the sandbox, so compare it by value, not by prototype.
+  assert.equal(JSON.stringify(ok('loadJSON')('ph-test', null)), '{"a":1}');
+
+  const blocked = loadBrowserScripts(['js/common.js'], { localStorage: fakeStorage({ broken: true }) });
+  assert.doesNotThrow(() => blocked('saveJSON')('ph-test', { a: 1 }));
+  assert.equal(blocked('loadJSON')('ph-test', 'fallback'), 'fallback');
+});

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Pre-commit hook: run the fast tests before every commit so broken code never gets committed.
+# Enable once per clone:   git config core.hooksPath .githooks
+# Skip in an emergency:    git commit --no-verify
+#
+# Runs the unit, data, and page checks (well under a second, no network).
+# The headless-Chrome smoke test runs in CI on every push and pull request.
+#
+# It tests the staged files (what will actually be committed), not the working
+# tree: the index is copied to a temp folder with `git checkout-index` and the
+# tests run there. Your working tree and index are never touched.
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: Node.js not found; skipping tests (CI will still run them)." >&2
+  exit 0
+fi
+
+tmpbase="${TMPDIR:-/tmp}"
+tmpbase="${tmpbase%/}" # macOS's TMPDIR ends in a slash
+staged=$(mktemp -d "$tmpbase/panther-hub-staged.XXXXXX") || exit 1
+log=$(mktemp "$tmpbase/panther-hub-precommit.XXXXXX") || { rm -rf "$staged"; exit 1; }
+trap 'rm -rf "$staged"' EXIT
+trap 'exit 1' INT TERM
+
+# Honors GIT_INDEX_FILE, so `git commit -a` and `git commit <paths>` test what they commit.
+if ! git checkout-index --all --prefix="$staged/"; then
+  echo "pre-commit: could not copy the staged files to $staged; commit blocked." >&2
+  exit 1
+fi
+
+echo "pre-commit: running tests on the staged files…"
+# --test-reporter=spec: the same readable output (and "failing tests:" summary) on every Node version
+if ! (cd "$staged" && node --test --test-reporter=spec "tests/*.test.js") >"$log" 2>&1; then
+  sed -n '/failing tests:/,$p' "$log" >&2
+  echo "" >&2
+  echo "pre-commit: tests failed, commit blocked. Full log: $log" >&2
+  echo "pre-commit: fix the failures above (or use --no-verify to skip in an emergency)." >&2
+  exit 1
+fi
+rm -f "$log"
+echo "pre-commit: all tests passed."

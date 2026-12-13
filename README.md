@@ -37,6 +37,10 @@ js/map.js           Leaflet map, markers, list, detail panel
 data/dining.json    dining hours (placeholder — verify before submitting)
 data/locations.json map places (placeholder — verify before submitting)
 docs/wireframes/    wireframe PDF
+tests/              unit, data, and page tests (Node's built-in test runner)
+tests/browser/      headless-Chrome smoke test
+.github/workflows/  CI: tests on every PR and push; deploys to GitHub Pages from main
+.githooks/          pre-commit hook that runs the tests
 ```
 
 ## Run locally
@@ -49,6 +53,28 @@ python3 -m http.server 8000
 ```
 
 or use the VS Code Live Server extension.
+
+## Tests
+
+The tests need only [Node.js](https://nodejs.org/) 22.4 or newer (the smoke test uses Node's built-in `WebSocket`, stable since 22.4; CI uses Node 24). There's nothing to install. Check your version with `node --version`.
+
+```bash
+node --test "tests/*.test.js"           # unit, data, and page checks (under a second)
+node --test "tests/browser/*.test.js"   # loads each page in headless Chrome
+```
+
+- **Unit tests** (`tests/common.test.js`) cover the shared helpers in `js/common.js`: countdown text, 12-hour times, open/closed status (including overnight blocks and both daylight-saving changes, with the time zone pinned to America/New_York), and localStorage fallbacks.
+- **Data checks** (`tests/data.test.js`) make sure `data/*.json` has valid times, unique ids, and map coordinates near campus.
+- **Page checks** (`tests/pages.test.js`) catch broken links, missing ids that the scripts look up, unlabeled controls, and unpinned CDN versions.
+- **Smoke test** (`tests/browser/smoke.test.js`) opens all three pages in headless Chrome and fails on any JavaScript error or missing file. On the Dining page it also types in the search box and uses the meal filter, "Open now only", and Clear filters. It needs Chrome installed (set `CHROME_PATH` if it isn't found) and an internet connection for the CDN files; if a CDN file fails to load, the page is reloaded up to twice before the test fails.
+
+To run the fast tests on your staged changes before every commit, turn on the pre-commit hook once:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request and push. When `main` changes and the tests pass, it redeploys the site to GitHub Pages.
 
 ## Known TODOs before MVP submission
 
