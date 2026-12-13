@@ -2,7 +2,7 @@
    map.js — logic for map.html
      ③ Leaflet map with OpenStreetMap tiles + numbered markers (API #2)
      ② Results list of <button>s, kept in sync with the pins
-     ④ Detail panel + Directions link for the selected place
+     ④ Detail panel for the selected place: Save spot (localStorage) + Directions link
      ① Search box + category chips: filter the list AND the pins in applyFilters()
    Requires Leaflet (global L) and common.js to be loaded first.
    ===================================================================== */
@@ -222,12 +222,24 @@ function renderDetail(place) {
 
   // Directions: open OpenStreetMap routing to this place's coordinates
   const directions = document.getElementById('directions');
-  directions.href = `https://www.openstreetmap.org/directions?to=${place.lat}%2C${place.lng}`;
+  directions.href = directionsURL(place);
   directions.classList.remove('disabled');
   directions.removeAttribute('aria-disabled');
+  directions.removeAttribute('tabindex');
 
-  // Save spot stays disabled until FINAL 05 (PH-22) adds localStorage saving
-  document.getElementById('saveSpot').title = 'Saving spots is coming in the next release';
+  // selectedId is already this place, so the button shows its saved state
+  updateSaveButton();
+}
+
+/**
+ * OpenStreetMap directions to a place's exact coordinates. OSM's directions page
+ * reads a "lat,lng" `to` value as a point (no address lookup), so the route ends
+ * on the pin, not on whatever a geocoder finds near its name.
+ * @param {{lat:number,lng:number}} place
+ * @returns {string}
+ */
+function directionsURL(place) {
+  return `https://www.openstreetmap.org/directions?to=${encodeURIComponent(`${place.lat},${place.lng}`)}`;
 }
 
 /**
@@ -244,12 +256,72 @@ function clearDetail() {
   document.getElementById('detailMeta').textContent = detailDefaults.meta;
   document.getElementById('detailDesc').textContent = '';
 
+  // A disabled link can still be reached with Tab, so take it out of the tab order too
   const directions = document.getElementById('directions');
   directions.href = '#';
   directions.classList.add('disabled');
   directions.setAttribute('aria-disabled', 'true');
+  directions.setAttribute('tabindex', '-1');
 
-  document.getElementById('saveSpot').removeAttribute('title');
+  updateSaveButton(); // nothing selected → disabled, not pressed
+}
+
+/* ---------- ④ Save spot ---------- */
+
+// localStorage key: same helpers as the Dining favorites, different key
+// (the Dashboard's "My saved spots" card reads it too)
+const SAVED_SPOTS_KEY = 'ph-saved-spots';
+
+// Ids of saved places; filled from localStorage by initSaveSpot()
+let savedSpots = new Set();
+
+/**
+ * Read the saved place ids. Anything that isn't an array of strings
+ * (hand-edited, corrupt, or blocked storage) is dropped, so bad data can't break the page.
+ * @returns {Set<string>}
+ */
+function loadSavedSpots() {
+  const saved = loadJSON(SAVED_SPOTS_KEY, []);
+  if (!Array.isArray(saved)) return new Set();
+  return new Set(saved.filter((id) => typeof id === 'string'));
+}
+
+/** Save the current spots as an array of ids (fails silently if storage is blocked). */
+function saveSavedSpots() {
+  saveJSON(SAVED_SPOTS_KEY, [...savedSpots]);
+}
+
+/**
+ * Show the Save spot button's state for the selected place: pressed + "Saved"
+ * when it's saved, "Save spot" when not, disabled when nothing is selected.
+ * Called on every selection change, so the button never shows the last place's state.
+ */
+function updateSaveButton() {
+  const button = document.getElementById('saveSpot');
+  const saved = selectedId !== null && savedSpots.has(selectedId);
+  button.disabled = selectedId === null;
+  button.setAttribute('aria-pressed', String(saved));
+  document.getElementById('saveSpotText').textContent = saved ? 'Saved' : 'Save spot';
+}
+
+/** Save or un-save the selected place, store the list, and update the button. */
+function toggleSavedSpot() {
+  if (selectedId === null) return;
+  if (savedSpots.has(selectedId)) {
+    savedSpots.delete(selectedId);
+  } else {
+    savedSpots.add(selectedId);
+  }
+  saveSavedSpots();
+  // The detail panel is aria-live, so the new "Saved"/"Save spot" text is announced
+  updateSaveButton();
+}
+
+/** Load saved spots and listen for Save spot clicks. */
+function initSaveSpot() {
+  savedSpots = loadSavedSpots();
+  // click also fires for Enter/Space on a focused <button>, so this covers the keyboard
+  document.getElementById('saveSpot').addEventListener('click', toggleSavedSpot);
 }
 
 /* ---------- ① Search + category chips ---------- */
@@ -381,13 +453,14 @@ function initFilters() {
 
 /* ---------- Start ---------- */
 
-/** Load locations.json, then build the map, pins, and list. */
+/** Load saved spots and locations.json, then build the map, pins, and list. */
 async function initCampusMap() {
   detailDefaults = {
     name: document.getElementById('detailName').textContent,
     meta: document.getElementById('detailMeta').textContent,
   };
   initFilters();
+  initSaveSpot();
   try {
     const data = await fetchJSON('data/locations.json');
     places = data.places;

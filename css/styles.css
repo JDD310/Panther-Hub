@@ -391,6 +391,20 @@ body {
   color: var(--ph-muted);
 }
 
+/* Save spot star (inline SVG): sits on the text baseline like a Bootstrap Icons <i>.
+   Outline while not saved, filled while saved; aria-pressed drives both, so the
+   icon can never disagree with the state screen readers hear. */
+.star-icon {
+  vertical-align: -0.125em;
+}
+.save-btn .star-fill,
+.save-btn[aria-pressed="true"] .star-outline {
+  display: none;
+}
+.save-btn[aria-pressed="true"] .star-fill {
+  display: inline;
+}
+
 /* ---------- 7. Responsive rules ---------- */
 
 /* Phones: shorter map (matches the 300px mobile wireframe), smaller hero */

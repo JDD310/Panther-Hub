@@ -584,6 +584,23 @@ const DETAIL_STATE = `({
   activePins: document.querySelectorAll('#map .map-pin.is-active').length,
 })`;
 
+// The Save spot button, the Directions link, and what localStorage holds
+const SAVE_STATE = `(() => {
+  const button = document.getElementById('saveSpot');
+  const link = document.getElementById('directions');
+  return {
+    disabled: button.disabled,
+    pressed: button.getAttribute('aria-pressed'),
+    text: button.textContent.trim(),
+    stored: JSON.parse(localStorage.getItem('ph-saved-spots') || '[]'),
+    href: link.getAttribute('href'),
+    newTab: link.target === '_blank' && link.relList.contains('noopener'),
+  };
+})()`;
+
+/** OpenStreetMap directions to a place's coordinates, built here independently of map.js. */
+const osmDirections = (p) => `https://www.openstreetmap.org/directions?to=${p.lat}%2C${p.lng}`;
+
 /* ---------- The tests ---------- */
 
 const chromePath = findChrome();
@@ -859,6 +876,55 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
           `${label}, then ${target}: the map zooms to ${target} (zoom ${gap.zoom}, expected ${gap.expectedZoom}; `
           + `center ${gap.metersOff} m from its places)`);
       }
+    });
+
+    // Save spot follows the selected place and saves its id; Directions goes to its lat/lng.
+    // The Chrome profile is new for each run, so nothing is saved yet.
+    const [spot, other] = places;
+    const otherCategory = places.find((p) => p.category !== spot.category).category;
+    await checkSubtest('map.html: Save spot toggles and follows the selection; Directions points at the place', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      assert.deepEqual(await page.evaluate(SAVE_STATE),
+        { disabled: true, pressed: 'false', text: 'Save spot', stored: [], href: '#', newTab: true },
+        'nothing selected: Save spot and Directions are disabled');
+
+      await clickPlace(page, spot.id);
+      assert.deepEqual(await page.evaluate(SAVE_STATE),
+        { disabled: false, pressed: 'false', text: 'Save spot', stored: [], href: osmDirections(spot), newTab: true },
+        `${spot.name} selected: Save spot is enabled, Directions goes to its coordinates in a new tab`);
+
+      await page.evaluate("document.getElementById('saveSpot').click()");
+      assert.deepEqual(await page.evaluate(SAVE_STATE),
+        { disabled: false, pressed: 'true', text: 'Saved', stored: [spot.id], href: osmDirections(spot), newTab: true },
+        'Save spot: pressed, says "Saved", and stores the id');
+
+      await clickPlace(page, other.id);
+      assert.deepEqual(await page.evaluate(SAVE_STATE),
+        { disabled: false, pressed: 'false', text: 'Save spot', stored: [spot.id], href: osmDirections(other), newTab: true },
+        `${other.name} (not saved) selected: the button shows its state, not ${spot.name}'s`);
+
+      await clickPlace(page, spot.id);
+      assert.equal((await page.evaluate(SAVE_STATE)).text, 'Saved', `back to ${spot.name}: "Saved" again`);
+
+      // Filtering out the selected place deselects it, so Save spot is disabled again
+      await clickChip(page, otherCategory);
+      await expectEventually(page, LIST_IDS, expectedPlaces(places, '', otherCategory), `filtered to ${otherCategory}`);
+      assert.deepEqual(await page.evaluate(SAVE_STATE),
+        { disabled: true, pressed: 'false', text: 'Save spot', stored: [spot.id], href: '#', newTab: true },
+        'the selected place filtered out: Save spot disabled, the saved id is kept');
+    });
+
+    // A new tab is a fresh page load on the same origin, i.e. the same localStorage
+    await checkSubtest('map.html: a saved spot is still saved after a reload, and can be un-saved', 'map.html', async (page) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+      await clickPlace(page, spot.id);
+      assert.deepEqual(await page.evaluate(SAVE_STATE),
+        { disabled: false, pressed: 'true', text: 'Saved', stored: [spot.id], href: osmDirections(spot), newTab: true },
+        `${spot.name} is still saved after a reload`);
+      await page.evaluate("document.getElementById('saveSpot').click()");
+      assert.deepEqual(await page.evaluate(SAVE_STATE),
+        { disabled: false, pressed: 'false', text: 'Save spot', stored: [], href: osmDirections(spot), newTab: true },
+        'clicking again un-saves it and removes the id');
     });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.
