@@ -132,5 +132,4 @@ GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request
 
 - Replace placeholder hours in `data/dining.json` with verified hours (Jira PH-5)
 - Replace placeholder places and coordinates in `data/locations.json` (Jira PH-6)
-- Set the real quick-link URLs in `index.html` (Jira PH-11)
 - Add photos of the three dining spots (no openly licensed ones exist) and of the map places once PH-6 names real buildings, with credits (Jira PH-26; see "Places without a photo yet")
