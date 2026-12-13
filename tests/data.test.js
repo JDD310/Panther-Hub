@@ -71,6 +71,7 @@ test('dining.json: locations have the fields the cards and table use', () => {
   assert.ok(Array.isArray(data.locations) && data.locations.length > 0, 'locations should be a non-empty array');
   assert.ok(data.lastVerified === null || /^\d{4}-\d{2}-\d{2}$/.test(data.lastVerified),
     'lastVerified should be null or YYYY-MM-DD');
+  assert.match(data.note ?? '', /hours subject to change/i, 'note should say "Hours subject to change" (Jira PH-5)');
   assertUniqueIds(data.locations, 'locations');
 
   data.locations.forEach((loc) => {
@@ -81,6 +82,10 @@ test('dining.json: locations have the fields the cards and table use', () => {
     assert.equal(typeof loc.hours, 'object', `${loc.id}.hours should be an object`);
     Object.keys(loc.hours).forEach((day) => {
       assert.ok(DAY_KEYS.includes(day), `${loc.id}.hours has unknown day key "${day}"`);
+    });
+    // All 7 days are listed, so a closed day is an explicit [] rather than a missing key (Jira PH-5)
+    DAY_KEYS.forEach((day) => {
+      assert.ok(Array.isArray(loc.hours[day]), `${loc.id}.hours.${day} is missing (use [] for a day with no service)`);
     });
   });
 });
