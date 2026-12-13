@@ -3,7 +3,8 @@
    renders with no JavaScript errors and no broken same-site requests,
    then exercises the dining filters (search, meal, open now, Clear) and
    the map filters (search + category chips on the list and pins, Clear,
-   and quick back-to-back changes keeping every listed pin in view).
+   and quick back-to-back changes keeping every listed pin in view and
+   the map still fitting later filters).
    Talks to Chrome over the DevTools protocol using Node's built-in
    WebSocket (Node 22.4+), so no npm packages are needed.
 
@@ -497,7 +498,8 @@ function searchWord(places, fields, start = 0) {
 /**
  * Run filter steps inside the page with real gaps between them (page timers, so the gaps
  * don't include DevTools round trips). Each step is [delayMs, kind, arg]: 'chip' clicks a
- * category chip, 'type' sets the search text and fires "input", 'place' clicks a result.
+ * category chip, 'type' sets the search text and fires "input", 'place' clicks a result,
+ * 'pin' clicks the map pin whose title (place name) is `arg`.
  * A delay of 0 runs the step in the same task as the one before it.
  * Resolves once the last step has run (the map may still be moving).
  */
@@ -512,6 +514,8 @@ function runSteps(page, steps) {
         const search = document.getElementById('placeSearch');
         search.value = arg;
         search.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (kind === 'pin') {
+        [...document.querySelectorAll('#map .leaflet-marker-icon')].find((e) => e.title === arg).click();
       } else {
         [...document.querySelectorAll('#placeList .place-btn')].find((b) => b.dataset.id === arg).click();
       }
@@ -547,6 +551,20 @@ async function waitForMapToSettle(page) {
     await wait(SETTLE_SAMPLE_MS);
   }
 }
+
+/**
+ * How far the map's view is from a fit to the given places, the way map.js fits them
+ * (fitBounds with 40 px padding on each side, capped at zoom 17). A map that skipped the
+ * fit can still have those pins in view (e.g. one pin inside the all-places view), so
+ * this checks the view itself, not just the pins.
+ * @returns {Promise<{zoom: number, expectedZoom: number, metersOff: number}>}
+ */
+const fitGap = (page, list) => page.evaluate(`(() => {
+  const bounds = L.latLngBounds(${JSON.stringify(list.map((p) => [p.lat, p.lng]))});
+  return { zoom: map.getZoom(),
+    expectedZoom: Math.min(17, map.getBoundsZoom(bounds, false, L.point(80, 80))),
+    metersOff: Math.round(map.getCenter().distanceTo(bounds.getCenter())) };
+})()`);
 
 /** Ids of the listed places whose pin is outside the map's visible bounds. */
 const offScreenIds = (page, places) => page.evaluate(`(() => {
@@ -794,6 +812,53 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       const metersOff = await page.evaluate(`map.getCenter().distanceTo([${chosen.lat}, ${chosen.lng}])`);
       assert.ok(metersOff < 1, `the map stays on ${chosen.name} after it is chosen (center is ${Math.round(metersOff)} m away)`);
       assert.equal((await page.evaluate(DETAIL_STATE)).name, chosen.name, `${chosen.name} is still selected`);
+
+      // The cases below start from the all-places fit (zoom 16 at this window size), so the
+      // next chip is a zoom, not a pan. Fitting a smaller set first makes "All" a real refit.
+      const target = [...categories].reverse().find((c) => c !== first.category);
+      const targetPlaces = places.filter((p) => p.category === target);
+      const startFromAllFit = async () => {
+        await runSteps(page, [[0, 'chip', target]]);
+        await waitForMapToSettle(page);
+        await runSteps(page, [[0, 'chip', 'All']]);
+        await waitForMapToSettle(page);
+      };
+
+      // A pin click doesn't move the map, so it must not drop a fit held for a zoom
+      const pinned = places.find((p) => p.category !== firstCategory) ?? first;
+      await startFromAllFit();
+      await runSteps(page, [[0, 'chip', firstCategory], [50, 'chip', 'All'], [50, 'pin', pinned.name]]);
+      await waitForMapToSettle(page);
+      assert.deepEqual(await offScreenIds(page, places), [],
+        `${firstCategory}, All, then the ${pinned.name} pin within 100 ms: every listed pin is in view`);
+      assert.equal((await page.evaluate(DETAIL_STATE)).name, pinned.name, `${pinned.name} is selected after its pin is clicked`);
+
+      // A filter change during a flyTo whose fit equals the view from before the flight:
+      // Leaflet ends that zoom inside its own zoomanim handler, so a map.js that tracked
+      // zooms with zoomanim/zoomend got stuck "zooming" and never fitted again. Afterwards
+      // a chip must still zoom the map to its places.
+      const sameViewCases = [
+        // The review's case: "ca" matches the places at the edges of the all-places view
+        [`select ${first.name}, type "ca" 200 ms later, clear the search`,
+          [[[0, 'place', first.id], [200, 'type', 'ca']], [[0, 'type', '']]]],
+        // The same thing without depending on the data: the latest fit is to every place
+        [`select ${first.name}, then ${firstCategory} and All in one task 200 ms later`,
+          [[[0, 'place', first.id], [200, 'chip', firstCategory], [0, 'chip', 'All']]]],
+      ];
+      for (const [label, batches] of sameViewCases) {
+        await startFromAllFit(); // so the fit during the flight equals the view before it
+        for (const steps of batches) {
+          await runSteps(page, steps);
+          await waitForMapToSettle(page);
+        }
+        await runSteps(page, [[0, 'chip', target]]);
+        await expectEventually(page, LIST_IDS, targetPlaces.map((p) => p.id), `${label}, then ${target}: listed`);
+        await waitForMapToSettle(page);
+        const gap = await fitGap(page, targetPlaces);
+        assert.ok(gap.zoom === gap.expectedZoom && gap.metersOff < 5,
+          `${label}, then ${target}: the map zooms to ${target} (zoom ${gap.zoom}, expected ${gap.expectedZoom}; `
+          + `center ${gap.metersOff} m from its places)`);
+      }
     });
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.
