@@ -214,23 +214,30 @@ function captureCardFocus() {
   const container = document.getElementById('diningCards');
   if (!active || !container.contains(active)) return null;
   const card = active.closest('article[data-id]');
-  if (!card) return { id: null, index: -1 }; // e.g. the empty state's Clear button
+  if (!card) return { id: null, index: -1 }; // e.g. the empty state's Clear filters button
   const controls = [...card.querySelectorAll('button, a[href], input, select')];
   return { id: card.dataset.id, index: controls.indexOf(active) };
 }
 
 /**
- * After a re-render, refocus the same control on the same card, or move focus
- * to Search if that card (or control) is gone, so focus never drops to <body>.
+ * After a re-render, refocus the same control on the same card (or the empty
+ * state's Clear filters button if it's still shown), or move focus to Search
+ * if it's gone, so focus never drops to <body>.
  * @param {{id: string|null, index: number}|null} saved - from captureCardFocus()
  */
 function restoreCardFocus(saved) {
   if (!saved) return;
-  const card = saved.id
-    ? [...document.querySelectorAll('#diningCards article[data-id]')].find((a) => a.dataset.id === saved.id)
-    : null;
-  const control = card ? card.querySelectorAll('button, a[href], input, select')[saved.index] : null;
-  (control || document.getElementById('diningSearch')).focus();
+  let control = null;
+  if (saved.id) {
+    const card = [...document.querySelectorAll('#diningCards article[data-id]')]
+      .find((a) => a.dataset.id === saved.id);
+    control = card ? card.querySelectorAll('button, a[href], input, select')[saved.index] : null;
+  } else {
+    control = document.getElementById('clearFilters'); // null unless the empty state is still showing
+  }
+  // preventScroll: this can run from the minute tick while the user is reading
+  // elsewhere on the page, so moving focus must not jump the scroll position
+  (control || document.getElementById('diningSearch')).focus({ preventScroll: true });
 }
 
 /**
@@ -291,9 +298,11 @@ function applyFilters({ announce = true, fromTick = false } = {}) {
 
 /** Reset every control, show all cards again, and put focus back on the search box. */
 function clearFilters() {
+  // Focus Search first: the Clear button is about to be removed, and this is a
+  // user action, so a normal (scrolling) focus is wanted rather than the tick's preventScroll restore
+  document.getElementById('diningSearch').focus();
   document.getElementById('diningFilters').reset(); // search → '', meal → All meals, open-now → off
   applyFilters();
-  document.getElementById('diningSearch').focus();
 }
 
 /** Wire the filter controls; every change funnels through applyFilters(). */

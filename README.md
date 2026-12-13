@@ -14,7 +14,7 @@ A three-page Campus Life Super App for LaGrange College students: check the weat
 | **Dining** (`dining.html`) | Location cards with OPEN/CLOSED badge + countdown, search / meal / open-now filters with result count and Clear filters, weekly hours table with location picker | Favorites |
 | **Campus Map** (`map.html`) | Leaflet + OpenStreetMap map, numbered pins, clickable results list, detail panel, Directions link | Search + category filtering, Save spot |
 
-The map filter bar, star buttons, Save spot button, and dark-mode toggle are already in the markup with placeholder event listeners, so the planned features are visible on the page.
+The planned features are already visible on the page: the map search box and category chips have placeholder event listeners (chips toggle their pressed state but don't filter yet), the dark-mode toggle has a placeholder click listener, and the dining star buttons and the disabled Save spot button are markup only.
 
 ## Tech
 
