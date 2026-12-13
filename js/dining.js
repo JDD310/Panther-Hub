@@ -1,7 +1,7 @@
 /* =====================================================================
    dining.js — logic for dining.html
      ② Location cards with OPEN/CLOSED badge + live countdown
-     ③ Favorite star (markup only for the MVP)
+     ③ Favorite star: toggles, saves to localStorage, favorites sort first
      ④ Weekly hours table built from data/dining.json
      ① Filter bar: search + meal + open-now, combined in applyFilters()
    Requires common.js to be loaded first.
@@ -32,6 +32,8 @@ function cardHTML(location) {
   const photo = location.image
     ? `<img src="${escapeHTML(location.image)}" alt="${escapeHTML(location.alt)}">`
     : '<i class="bi bi-shop" aria-hidden="true"></i>';
+  // Star state comes from `favorites` on every render (filters, re-sorts, minute tick)
+  const fav = favState(location.name, favorites.has(location.id));
 
   return `
     <div class="col-12 col-md-6 col-lg-4">
@@ -43,10 +45,10 @@ function cardHTML(location) {
               <h2 class="h5 mb-1">${escapeHTML(location.name)}</h2>
               <p class="small text-body-secondary mb-0">${escapeHTML(location.kind)}</p>
             </div>
-            <!-- Favorite star: behavior lands in FINAL 03 (PH-20) -->
+            <!-- Favorite star: toggleFavorite() handles clicks (via initFavorites) -->
             <button type="button" class="btn btn-outline-dark icon-btn fav-btn"
-                    aria-label="Add ${escapeHTML(location.name)} to favorites" aria-pressed="false">
-              <i class="bi bi-star" aria-hidden="true"></i>
+                    aria-label="${escapeHTML(fav.label)}" aria-pressed="${fav.pressed}">
+              <i class="bi ${fav.icon}" aria-hidden="true"></i>
             </button>
           </div>
           <!-- Status + countdown are filled by updateStatuses() so they can refresh every minute -->
@@ -91,6 +93,123 @@ function updateStatuses() {
     const change = nextChange(loc, now);
     card.querySelector('.js-status').innerHTML = statusPillHTML(change.open);
     card.querySelector('.js-countdown').textContent = change.text;
+  });
+}
+
+/* ---------- ③ Favorites ---------- */
+
+// localStorage key; same 'ph-' prefix as the saved spots and theme preference
+const FAVORITES_KEY = 'ph-dining-favorites';
+
+// Ids of favorited locations; filled from localStorage by initFavorites()
+let favorites = new Set();
+
+/**
+ * Read the saved favorite ids. Anything that isn't an array of strings
+ * (hand-edited, corrupt, or blocked storage) is dropped, so bad data can't break the page.
+ * @returns {Set<string>}
+ */
+function loadFavorites() {
+  const saved = loadJSON(FAVORITES_KEY, []);
+  if (!Array.isArray(saved)) return new Set();
+  return new Set(saved.filter((id) => typeof id === 'string'));
+}
+
+/** Save the current favorites as an array of ids (fails silently if storage is blocked). */
+function saveFavorites() {
+  saveJSON(FAVORITES_KEY, [...favorites]);
+}
+
+/**
+ * Put favorited locations first, keeping dining.json order within each group.
+ * @param {object[]} list
+ * @returns {object[]} a new, re-ordered array
+ */
+function sortFavoritesFirst(list) {
+  return [
+    ...list.filter((loc) => favorites.has(loc.id)),
+    ...list.filter((loc) => !favorites.has(loc.id)),
+  ];
+}
+
+/**
+ * Label, aria-pressed value, and icon for a star, so cardHTML() and
+ * setFavButton() always agree. The name keeps each star's label unique.
+ * @param {string} name - location name
+ * @param {boolean} isFav
+ * @returns {{label: string, pressed: string, icon: string}}
+ */
+function favState(name, isFav) {
+  return {
+    label: isFav ? `Remove ${name} from favorites` : `Add ${name} to favorites`,
+    pressed: String(isFav),
+    icon: isFav ? 'bi-star-fill' : 'bi-star',
+  };
+}
+
+/**
+ * Update an existing star button in place.
+ * @param {HTMLButtonElement} button
+ * @param {string} name - location name
+ * @param {boolean} isFav
+ */
+function setFavButton(button, name, isFav) {
+  const fav = favState(name, isFav);
+  button.setAttribute('aria-label', fav.label);
+  button.setAttribute('aria-pressed', fav.pressed);
+  button.querySelector('.bi').className = `bi ${fav.icon}`;
+}
+
+/**
+ * Find a card's star button by location id (avoids building a CSS selector from data).
+ * @param {string} id
+ * @returns {HTMLButtonElement|null}
+ */
+function findFavButton(id) {
+  const card = [...document.querySelectorAll('#diningCards article[data-id]')]
+    .find((a) => a.dataset.id === id);
+  return card ? card.querySelector('.fav-btn') : null;
+}
+
+/**
+ * Flip one location's favorite, save it, and re-sort the cards.
+ * @param {HTMLButtonElement} button - the star that was clicked
+ */
+function toggleFavorite(button) {
+  const id = button.closest('article[data-id]').dataset.id;
+  const loc = locations.find((l) => l.id === id);
+  if (!loc) return;
+
+  if (favorites.has(id)) {
+    favorites.delete(id);
+  } else {
+    favorites.add(id);
+  }
+  saveFavorites();
+
+  // Update this button first: if the order doesn't change, applyFilters() won't re-render it
+  setFavButton(button, loc.name, favorites.has(id));
+  // Re-sort. Usually only the order changes, and the star's new label and pressed state
+  // are the feedback (focus follows the card via restoreCardFocus()). But "Open now" and
+  // the meal filter are re-checked against the clock here, so if a place closed since the
+  // last tick the visible set changes too; onlyIfSetChanged announces just that case.
+  applyFilters({ onlyIfSetChanged: true });
+
+  // If the card moved, it was rebuilt; scroll the whole card (not just the star) into
+  // view only as far as needed. restoreCardFocus() uses preventScroll, which suits the
+  // tick but not a click. The card's scroll-margin keeps it off the viewport edge.
+  const moved = findFavButton(id);
+  if (moved && moved !== button) moved.closest('article').scrollIntoView({ block: 'nearest' });
+}
+
+/** Load saved favorites and listen for star clicks. */
+function initFavorites() {
+  favorites = loadFavorites();
+  // Cards are rebuilt on every filter change, so listen on the container instead of each star.
+  // click also fires for Enter/Space on a focused <button>, so this covers the keyboard.
+  document.getElementById('diningCards').addEventListener('click', (event) => {
+    const button = event.target.closest('.fav-btn');
+    if (button) toggleFavorite(button);
   });
 }
 
@@ -176,8 +295,12 @@ function initHoursSelector() {
 
 /* ---------- ① Filter bar ---------- */
 
-// Ids of the cards currently on screen, and the day they were rendered for; null until the first render
+// What's on screen, all null until the first render:
+//   renderedIds — card ids in display order, so a favorites re-sort triggers a re-render
+//   renderedSet — the same ids sorted, so only a change in WHICH cards show is announced
+//   renderedDay — the day the cards were built for ("Today:" text, meal filter)
 let renderedIds = null;
+let renderedSet = null;
 let renderedDay = null;
 
 /**
@@ -251,15 +374,17 @@ function setFilterNote(message) {
 }
 
 /**
- * Read all three controls, filter the full `locations` list, and re-render.
- * Skips the re-render when the same cards would come back for the same day
+ * Read all three controls, filter the full `locations` list, sort favorites
+ * first, and re-render.
+ * Skips the re-render when the same cards in the same order would come back for the same day
  * (e.g. the minute tick), so keyboard focus on a card isn't lost; statuses
  * still refresh. A new day re-renders so "Today:" text stays current.
- * @param {{announce?: boolean, fromTick?: boolean}} [options]
+ * @param {{announce?: boolean, onlyIfSetChanged?: boolean}} [options]
  *   announce=false skips the live-region update (first load);
- *   fromTick=true only announces when the set of visible cards changed
+ *   onlyIfSetChanged=true (minute tick, favorite toggle) announces only when the
+ *   set of visible cards changed, not when they were merely re-ordered
  */
-function applyFilters({ announce = true, fromTick = false } = {}) {
+function applyFilters({ announce = true, onlyIfSetChanged = false } = {}) {
   if (locations === null) return; // data not loaded (or failed) — leave the message alone
 
   const query = document.getElementById('diningSearch').value.trim().toLowerCase();
@@ -267,27 +392,30 @@ function applyFilters({ announce = true, fromTick = false } = {}) {
   const openOnly = document.getElementById('openNow').checked;
   const now = new Date();
 
-  const matches = locations.filter((loc) =>
+  const matches = sortFavoritesFirst(locations.filter((loc) =>
     matchesSearch(loc, query)
     && servesMealToday(loc, meal, now)
-    && (!openOnly || isOpenNow(loc, now).open));
+    && (!openOnly || isOpenNow(loc, now).open)));
 
-  const ids = matches.map((loc) => loc.id).join('|');
+  const ids = matches.map((loc) => loc.id);
+  const orderKey = ids.join('|');
+  const setKey = [...ids].sort().join('|');
   const day = now.getDay();
-  const setChanged = ids !== renderedIds;
-  if (!setChanged && day === renderedDay) {
+  const setChanged = setKey !== renderedSet;
+  if (orderKey === renderedIds && day === renderedDay) {
     updateStatuses();
   } else {
     const savedFocus = captureCardFocus();
     renderCards(matches);
     restoreCardFocus(savedFocus);
-    renderedIds = ids;
+    renderedIds = orderKey;
+    renderedSet = setKey;
     renderedDay = day;
   }
 
   // #filterNote is the only aria-live region, so each change is announced once.
   // The empty-state box already says "No dining spots match…", so the note just gives the count.
-  if (announce && (setChanged || !fromTick)) {
+  if (announce && (setChanged || !onlyIfSetChanged)) {
     const total = locations.length;
     const message = matches.length === total && total > 0
       ? `Showing all ${total} dining spots.`
@@ -328,7 +456,7 @@ function initFilters() {
  */
 function onMinuteTick() {
   if (document.getElementById('openNow').checked || new Date().getDay() !== renderedDay) {
-    applyFilters({ fromTick: true });
+    applyFilters({ onlyIfSetChanged: true });
   } else {
     updateStatuses();
   }
@@ -336,9 +464,10 @@ function onMinuteTick() {
 
 /* ---------- Start ---------- */
 
-/** Load dining.json, then build the cards, table, and timers. */
+/** Load favorites and dining.json, then build the cards, table, and timers. */
 async function initDining() {
   initFilters();
+  initFavorites(); // before the first render, so stars and order are right immediately
   try {
     const data = await fetchJSON('data/dining.json');
     locations = data.locations;

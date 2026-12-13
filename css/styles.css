@@ -25,6 +25,7 @@
   --ph-surface-alt: #f2f2f2;
   --ph-open: #146c2e;          /* green, paired with the word OPEN */
   --ph-closed: #9b1c1c;        /* red, paired with the word CLOSED */
+  --ph-fav: #a15c00;           /* amber favorite star, 5.2:1 on white */
   --ph-radius: 12px;
   --ph-radius-sm: 8px;
   --ph-gap: 1rem;
@@ -41,6 +42,7 @@
   --ph-surface-alt: #2a2a30;
   --ph-accent: #7aa2ff;
   --ph-accent-contrast: #0b0b0b;
+  --ph-fav: #fbbf24;
 }
 
 /* ---------- 2. Base + shared header/footer ---------- */
@@ -277,6 +279,18 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Favorited star: the filled icon is the main cue; the amber color is extra.
+   Setting Bootstrap's button variable (not `color`) keeps the white hover state. */
+.fav-btn[aria-pressed="true"] {
+  --bs-btn-color: var(--ph-fav);
+}
+
+/* When a re-sorted card is scrolled into view (toggleFavorite), stop short of the
+   viewport edge so its border and the star's focus ring aren't clipped */
+#diningCards .hub-card {
+  scroll-margin-block: 1rem;
 }
 
 .countdown {
