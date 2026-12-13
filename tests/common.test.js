@@ -75,17 +75,86 @@ test('nextChange describes the next open/close event', () => {
   assert.equal(none.ms, Infinity);
 });
 
-test('nextChange never throws and always returns text for the real dining.json, every hour of a week', () => {
-  const { locations } = readJSON('data/dining.json');
-  locations.forEach((loc) => {
-    for (let hour = 0; hour < 7 * 24; hour += 1) {
-      const now = new Date(2026, 11, MON, hour, 5);
-      const change = nextChange(loc, now);
-      assert.equal(typeof change.text, 'string', `${loc.id} at ${now}`);
-      assert.ok(change.text.length > 0);
-      assert.equal(change.open, isOpenNow(loc, now).open, `${loc.id} open state agrees at ${now}`);
-    }
+const HOUR_MS = 60 * 60 * 1000;
+
+// Weeks to sweep hour by hour. The two DST weeks start the day before the US
+// clock change (America/New_York): spring forward Sun 8 Mar 2026 2:00 AM → 3:00 AM,
+// fall back Sun 1 Nov 2026 2:00 AM → 1:00 AM.
+const SWEEP_WEEKS = [
+  { name: 'a normal week', start: new Date(2026, 11, MON, 0, 5) },
+  { name: 'the spring-forward week', start: new Date(2026, 2, 7, 0, 5) },
+  { name: 'the fall-back week', start: new Date(2026, 9, 31, 0, 5) },
+];
+
+test('the pinned America/New_York time zone is in effect, with both 2026 DST changes', () => {
+  // If TZ weren't applied, these offsets would be the machine's, and the DST sweeps below would test nothing.
+  assert.equal(new Date(2026, 2, 7, 12).getTimezoneOffset(), 300, 'EST (UTC-5) before spring forward');
+  assert.equal(new Date(2026, 2, 8, 12).getTimezoneOffset(), 240, 'EDT (UTC-4) after spring forward');
+  assert.equal(new Date(2026, 9, 31, 12).getTimezoneOffset(), 240, 'EDT before fall back');
+  assert.equal(new Date(2026, 10, 1, 12).getTimezoneOffset(), 300, 'EST after fall back');
+});
+
+SWEEP_WEEKS.forEach(({ name, start }) => {
+  test(`nextChange agrees with isOpenNow for the real dining.json, every hour of ${name}`, () => {
+    const { locations } = readJSON('data/dining.json');
+    // Every posted open/close time, as minutes after midnight, to check events land on a posted wall-clock time
+    const postedMinutes = (loc) => new Set(Object.values(loc.hours).flat()
+      .flatMap((b) => [b.open, b.close])
+      .map((hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))));
+
+    locations.forEach((loc) => {
+      const posted = postedMinutes(loc);
+      // Step in real elapsed hours (not wall-clock hours), so a DST week has a
+      // skipped 2 AM in spring and a repeated 1 AM in the fall.
+      for (let step = 0; step < 7 * 24; step += 1) {
+        const now = new Date(start.getTime() + step * HOUR_MS);
+        const change = nextChange(loc, now);
+        const where = `${loc.id} at ${now}`;
+        assert.equal(typeof change.text, 'string', where);
+        assert.ok(change.text.length > 0, where);
+        assert.equal(change.open, isOpenNow(loc, now).open, `open state agrees: ${where}`);
+        if (change.at) {
+          assert.ok(change.ms > 0, `next change is in the future: ${where}`);
+          assert.equal(change.ms, change.at - now, `ms is the real time until the change: ${where}`);
+          const atMinutes = change.at.getHours() * 60 + change.at.getMinutes();
+          assert.ok(posted.has(atMinutes), `next change lands on a posted time, not an hour off: ${where}`);
+        }
+      }
+    });
   });
+});
+
+test('nextChange and isOpenNow use wall-clock hours across a DST change', () => {
+  // Made-up location: Sunday breakfast, and a Saturday-night block that runs past 2 AM.
+  const weekend = {
+    hours: {
+      sat: [{ meal: 'Late night', open: '23:00', close: '03:00' }],
+      sun: [{ meal: 'Breakfast', open: '09:00', close: '10:00' }],
+    },
+  };
+
+  // Sat 8 PM → Sun 9 AM is 13 wall-clock hours: 12 real hours in spring, 14 in the fall.
+  const spring = nextChange(weekend, new Date(2026, 2, 7, 20, 0));
+  assert.equal(spring.ms, 3 * HOUR_MS, 'until Late night (11 PM) is unaffected');
+  const springBreakfast = nextChange(weekend, new Date(2026, 2, 8, 3, 0));
+  assert.equal(springBreakfast.text, 'Breakfast starts in 6h', '3 AM → 9 AM on spring-forward day');
+  assert.equal(springBreakfast.at.getHours(), 9);
+  const springLong = nextChange({ hours: { sun: weekend.hours.sun } }, new Date(2026, 2, 7, 20, 0));
+  assert.equal(springLong.ms, 12 * HOUR_MS, 'spring forward: one hour shorter');
+  assert.equal(springLong.at.getHours(), 9, 'still opens at 9 AM wall-clock time');
+
+  const fallLong = nextChange({ hours: { sun: weekend.hours.sun } }, new Date(2026, 9, 31, 20, 0));
+  assert.equal(fallLong.ms, 14 * HOUR_MS, 'fall back: one hour longer');
+  assert.equal(fallLong.at.getHours(), 9);
+
+  // The Saturday-night block ends at 3 AM wall-clock time on both DST Sundays.
+  assert.equal(isOpenNow(weekend, new Date(2026, 2, 8, 1, 30)).open, true, 'spring: open at 1:30 AM');
+  assert.equal(isOpenNow(weekend, new Date(2026, 2, 8, 3, 0)).open, false, 'spring: closed at 3:00 AM');
+  assert.equal(nextChange(weekend, new Date(2026, 2, 8, 1, 0)).ms, HOUR_MS,
+    'spring: 1 AM → 3 AM is one real hour (2 AM is skipped)');
+  assert.equal(nextChange(weekend, new Date(2026, 10, 1, 0, 0)).ms, 4 * HOUR_MS,
+    'fall: midnight → 3 AM is four real hours (1 AM happens twice)');
+  assert.equal(isOpenNow(weekend, new Date(2026, 10, 1, 3, 0)).open, false, 'fall: closed at 3:00 AM');
 });
 
 test('escapeHTML escapes markup characters and handles null', () => {
