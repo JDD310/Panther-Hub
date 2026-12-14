@@ -1,7 +1,7 @@
 {
   "center": { "lat": 33.0385, "lng": -85.0431 },
   "coordinatesVerified": true,
-  "note": "Real LaGrange College places, checked December 2026 (Jira PH-6). Buildings were identified on the college's 2024 campus map, and each pin sits inside that building's OpenStreetMap footprint. The Hudson Lab Sciences Building, the two parking lots and the Residential Quadrangle have no OSM outline, so their pins were placed on aerial imagery (Esri World Imagery) where the 2024 campus map shows them. Starbucks (Panther Café) is inside the Lewis Library: its pin marks the building, not the café's room. The center is the Lewis Library, which the college calls the center of campus; js/dashboard.js uses the same point for the weather.",
+  "note": "Real LaGrange College places, checked December 2026 (Jira PH-6). Buildings were identified on the college's 2024 campus map and 2017 illustrated map, and each building pin sits inside that building's OpenStreetMap footprint. The OSM base map shows two wrong or unconfirmed building labels. It calls Smith Hall \"William Banks Library\": USGS's own Smith Hall point and the National Register of Historic Places location for Smith Hall both fall in that footprint, and Banks Hall, the library until 2009, is the building by Springdale Drive. It calls the Callaway Academic Building \"Samuel C Dobbs Hall\", a USGS name that appears on none of the college's current maps or building lists; we could not find what it refers to, so that identification rests on the college's maps alone and is not confirmed on site. The Hudson Lab Sciences Building, the two parking lots and the Residential Quadrangle have no OSM outline, so their pins are approximate: placed on aerial imagery (Esri World Imagery) where the 2024 campus map shows them. The college does not name its lots: \"Vernon Street Lot\" and \"West Lot\" are descriptive names used only by this site. Starbucks (Panther Café) is inside the Lewis Library: its pin marks the building, not the café's room. The center is the Lewis Library, which the college calls the center of campus; js/dashboard.js uses the same point for the weather.",
   "places": [
     {
       "id": "library",
@@ -57,7 +57,7 @@
       "lat": 33.03931,
       "lng": -85.04269,
       "area": "Hill Campus, north side",
-      "description": "The oldest building on campus (mostly built around 1850), on the National Register of Historic Places. The Department of Business, Student Engagement offices, and classrooms."
+      "description": "The oldest building on campus (mostly built around 1850), on the National Register of Historic Places. The Department of Business, Student Engagement offices, and classrooms. The base map mislabels it \"William Banks Library\"."
     },
     {
       "id": "callaway-academic",
@@ -66,7 +66,7 @@
       "lat": 33.03944,
       "lng": -85.04209,
       "area": "Hill Campus, near Broad Street",
-      "description": "Classrooms and offices for humanities and social science programs, including History and Sociology. Renovated in 2023."
+      "description": "Classrooms and offices for humanities and social science programs, including History and Sociology. Renovated in 2023. Identified from the college's campus maps but not confirmed on site; the base map labels it \"Samuel C Dobbs Hall\"."
     },
     {
       "id": "science",
@@ -75,7 +75,7 @@
       "lat": 33.03799,
       "lng": -85.04179,
       "area": "Vernon Street at Park Avenue",
-      "description": "Opened in 2017: 40,000 square feet of teaching and research labs for Biology, Chemistry and Physics, and Psychological Sciences."
+      "description": "Opened in 2017: 40,000 square feet of teaching and research labs for Biology, Chemistry and Physics, and Psychological Sciences. Approximate pin, placed from aerial photos."
     },
     {
       "id": "lamar-dodd",
@@ -93,7 +93,7 @@
       "lat": 33.03884,
       "lng": -85.04461,
       "area": "Between Candler Hall and Hawkins Hall",
-      "description": "Open lawn framed by Candler Hall to the north and Hawkins Hall to the south. Good for reading outside on a nice day; no outlets."
+      "description": "Open lawn framed by Candler Hall to the north and Hawkins Hall to the south. Good for reading outside on a nice day; no outlets. Approximate pin, placed from aerial photos."
     },
     {
       "id": "boatwright",
@@ -138,7 +138,7 @@
       "lat": 33.03767,
       "lng": -85.04297,
       "area": "South side of Vernon Street, below the library",
-      "description": "Public parking. The Gulley Gateway pedestrian bridge crosses Vernon Street from here to the Lewis Library. Every car needs a college hangtag; check the colored zone sign before you park."
+      "description": "Not an official lot name: this is the public lot on the south side of Vernon Street, below the library. The Gulley Gateway pedestrian bridge crosses Vernon Street from here to the Lewis Library. Every car needs a college hangtag; check the colored zone sign before you park. Approximate pin, placed from aerial photos."
     },
     {
       "id": "lot-west",
@@ -147,7 +147,7 @@
       "lat": 33.03826,
       "lng": -85.04547,
       "area": "Hill Campus, west of Candler and Hawkins halls",
-      "description": "Large public lot next to the residence halls. Every car needs a college hangtag; check the colored zone sign before you park."
+      "description": "Not an official lot name: this is the large public lot west of Candler and Hawkins halls, next to the residence halls. Every car needs a college hangtag; check the colored zone sign before you park. Approximate pin, placed from aerial photos."
     }
   ]
 }

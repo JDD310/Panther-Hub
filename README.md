@@ -72,7 +72,7 @@ The NonCommercial (NC) term fits this site: a student project with no ads or sal
 No openly licensed photo was found for these, so they have none. Use your own photo, or ask the owner for permission and credit it above:
 
 - **Pitts Dining Hall, The Hill Grill & Bistro, Starbucks:** no openly licensed photos found (searched Wikimedia Commons, Openverse and Flickr). The dining site's [Pitts Dining Hall page](https://lagrange.mydininghub.com/LocationsAndMenus/PittsDiningHall) has a photo, but it is "© Aramark" with no reuse license, so using it needs Aramark's permission. The college's [Where to eat](https://lagrange.edu/ADMISSIONS/VISIT%20LAGRANGE/Where%20to%20eat.html) page is another place to ask.
-- **The other map places** (Smith Hall, Fuller E. Callaway Academic Building, Ida Callaway Hudson Lab Sciences Building, Lamar Dodd Art Center, Residential Quadrangle, J. K. Boatwright Hall, Candler Hall, Alfred Mariotti Gymnasium, Callaway Stadium, Vernon Street Lot, West Lot) are real LaGrange College places since Jira PH-6, but no one has searched for openly licensed photos of them yet.
+- **The other map places** (Smith Hall, Fuller E. Callaway Academic Building, Ida Callaway Hudson Lab Sciences Building, Lamar Dodd Art Center, Residential Quadrangle, J. K. Boatwright Hall, Candler Hall, Alfred Mariotti Gymnasium, Callaway Stadium, and the "Vernon Street Lot" and "West Lot", which are descriptive names, not official ones) are real LaGrange College places since Jira PH-6, but no one has searched for openly licensed photos of them yet.
 
 ### Adding a photo
 
@@ -131,4 +131,4 @@ GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request
 ## Known TODOs before MVP submission
 
 - Set the real quick-link URLs in `index.html` (Jira PH-11)
-- Add photos of the three dining spots (no openly licensed ones exist) and of the map places once PH-6 names real buildings, with credits (Jira PH-26; see "Places without a photo yet")
+- Add photos of the three dining spots (no openly licensed ones exist) and of the real campus buildings and places on the map (named in Jira PH-6), with credits (Jira PH-26; see "Places without a photo yet")
