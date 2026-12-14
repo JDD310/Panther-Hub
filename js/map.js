@@ -133,7 +133,7 @@ function addMarkers() {
  */
 function fitToPlaces(list) {
   pendingFit = null;
-  if (list.length === 0) return;
+  if (list.length === 0 || !map) return; // no map when Leaflet didn't load
   pendingFit = list;
   scheduleFit();
 }
@@ -274,7 +274,7 @@ function selectPlace(id, options = {}) {
   if (selectedId && markers[selectedId]) {
     markers[selectedId].setIcon(pinIcon(pinNumber(selectedId), false));
   }
-  markers[id].setIcon(pinIcon(index + 1, true));
+  if (markers[id]) markers[id].setIcon(pinIcon(index + 1, true));
   selectedId = id;
 
   // Move the map (a pin click already has the map in view, so just open the popup).
@@ -282,12 +282,12 @@ function selectPlace(id, options = {}) {
   // doesn't move the map, so it keeps the fit. (A newer filter change that alters
   // the visible set still refits: fitBounds stops a running flyTo, and the latest
   // action wins.)
-  if (!options.fromMap) {
+  if (!options.fromMap && map) {
     pendingFit = null;
     if (animateMap()) map.flyTo([place.lat, place.lng], 17, { duration: 0.6 });
     else map.setView([place.lat, place.lng], 17, { animate: false }); // reduced motion: jump there
   }
-  markers[id].openPopup();
+  if (markers[id]) markers[id].openPopup();
 
   // Highlight the matching list button, and scroll the list to it (a pin or a
   // ?spot= link can select a place that is out of sight in the list)
@@ -504,7 +504,7 @@ function setFilterNote(message) {
  * @param {{announce?: boolean}} [options] announce=false skips the live-region update (first load)
  */
 function applyFilters({ announce = true } = {}) {
-  if (places === null || !markerLayer) return; // data or map not ready (or failed)
+  if (places === null) return; // data not ready (or failed)
 
   const query = document.getElementById('placeSearch').value;
   const matches = filterPlaces(places, query, selectedCategory());
@@ -515,7 +515,7 @@ function applyFilters({ announce = true } = {}) {
   if (key !== renderedKey) {
     if (selectedId && !visible.has(selectedId)) clearDetail();
     // Removing a marker also closes its popup
-    places.forEach((place) => {
+    if (markerLayer) places.forEach((place) => {
       if (visible.has(place.id)) markerLayer.addLayer(markers[place.id]);
       else markerLayer.removeLayer(markers[place.id]);
     });
@@ -608,8 +608,15 @@ async function initCampusMap() {
   try {
     const data = await fetchJSON('data/locations.json');
     places = data.places;
-    initMap(data.center);
-    addMarkers();
+    // Leaflet comes from a CDN. If it didn't load (offline, blocked), say so in the map's
+    // place: the list, search, details, Save spot and Directions all work without it
+    if (typeof L === 'undefined') {
+      document.getElementById('map').innerHTML =
+        '<p class="p-3 mb-0">The map could not be loaded. The list of places still works.</p>';
+    } else {
+      initMap(data.center);
+      addMarkers();
+    }
     applyFilters({ announce: false }); // first render honors a search the browser restored
     initListClicks();
     selectSpotFromURL(); // after the first render, so it replaces the initial fit with a flyTo

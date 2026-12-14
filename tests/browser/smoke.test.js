@@ -38,7 +38,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { isDeepStrictEqual } = require('node:util');
 const { spawn, execFileSync } = require('node:child_process');
-const { ROOT, readJSON } = require('../helpers');
+const { ROOT, readJSON, loadBrowserScripts, normalizeSpaces } = require('../helpers');
 
 const CHROME_START_MS = 15000; // how long Chrome gets to print its DevTools URL
 const LOAD_TIMEOUT_MS = 20000; // how long a page gets to fire "load"
@@ -245,6 +245,8 @@ const CDN_TYPES = new Set(['Script', 'Stylesheet']);
  * @param {object} [options]
  * @param {boolean} [options.reducedMotion] - emulate prefers-reduced-motion: reduce
  * @param {string} [options.initScript] - JavaScript that runs in the page before any of its own scripts
+ * @param {Object<string, *>} [options.intercept] - URL part → how to answer matching requests instead
+ *   of the network (see answerRequest); page.route() changes it, page.answerStalled() answers held ones
  * @returns {Promise<{
  *   errors: string[], cdnFailures: string[], loadTimedOut: boolean,
  *   evaluate: (expr: string) => Promise<any>,
@@ -253,7 +255,7 @@ const CDN_TYPES = new Set(['Script', 'Stylesheet']);
  *   close: () => Promise<void>,
  * }>}
  */
-async function openPage(cdp, origin, file, { reducedMotion = false, initScript = null } = {}) {
+async function openPage(cdp, origin, file, { reducedMotion = false, initScript = null, intercept = null } = {}) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const page = {
     errors: [], // uncaught JS errors + failed same-site requests: always real failures
@@ -264,6 +266,24 @@ async function openPage(cdp, origin, file, { reducedMotion = false, initScript =
   let loaded;
   const loadedPromise = new Promise((resolve) => { loaded = resolve; });
   let sessionId;
+
+  // Intercepted requests (PH-29): URL part → 'fail', 'stall' or a JSON value; held ones wait in `stalled`
+  const routes = new Map(Object.entries(intercept || {}));
+  const stalled = [];
+  /**
+   * Answer one paused request: 'fail' fails it as if offline, 'stall' holds it with no answer
+   * (a very slow network) until page.answerStalled(), 'continue' lets it go to the network,
+   * and any other value is sent back as a 200 JSON response.
+   */
+  const answerRequest = (requestId, mode) => {
+    if (mode === 'stall') { stalled.push(requestId); return Promise.resolve(); }
+    const reply = mode === 'continue' ? ['Fetch.continueRequest', { requestId }]
+      : mode === 'fail' ? ['Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }]
+        : ['Fetch.fulfillRequest', { requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Access-Control-Allow-Origin', value: '*' }],
+          body: Buffer.from(JSON.stringify(mode)).toString('base64') }];
+    return cdp.send(reply[0], reply[1], sessionId).catch(() => {}); // the tab may be closing
+  };
 
   // Only problems with our own code and files count as site bugs. A blocked map tile or a
   // failed weather call is an outside service, and the pages already show an error state for those.
@@ -298,6 +318,11 @@ async function openPage(cdp, origin, file, { reducedMotion = false, initScript =
       case 'Page.loadEventFired':
         loaded();
         break;
+      case 'Fetch.requestPaused': {
+        const route = [...routes].find(([part]) => p.request.url.includes(part));
+        answerRequest(p.requestId, route ? route[1] : 'continue');
+        break;
+      }
       default:
     }
   });
@@ -317,6 +342,10 @@ async function openPage(cdp, origin, file, { reducedMotion = false, initScript =
       { name: 'prefers-color-scheme', value: 'light' },
       { name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' },
     ] }, sessionId);
+    // Before navigating too, so the page's load-time requests are caught
+    if (routes.size > 0) {
+      await cdp.send('Fetch.enable', { patterns: [...routes.keys()].map((part) => ({ urlPattern: `*${part}*` })) }, sessionId);
+    }
     // Added before navigating, so it is in place for the page's own load-time code (e.g. FAKE_WEATHER)
     if (initScript) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript }, sessionId);
     await cdp.send('Page.navigate', { url: `${origin}/${file}` }, sessionId);
@@ -348,6 +377,12 @@ async function openPage(cdp, origin, file, { reducedMotion = false, initScript =
       await wait(POLL_INTERVAL_MS);
     }
   };
+
+  // Change how later requests to an intercepted URL part are answered (see answerRequest)
+  page.route = (part, mode) => { routes.set(part, mode); };
+  // Answer every held ('stall') request now, e.g. with a JSON value
+  page.answerStalled = (mode) => Promise.all(stalled.splice(0).map((id) => answerRequest(id, mode)));
+  page.stalledCount = () => stalled.length;
 
   // Type into the focused element the way a keyboard would, so the page's "input" listener fires.
   page.insertText = (text) => cdp.send('Input.insertText', { text }, sessionId).then(() => {});
@@ -1008,6 +1043,104 @@ async function checkEachWidth(page, file, check) {
   }
 }
 
+/* ---------- Edge cases (PH-29) ---------- */
+
+/**
+ * An initScript that sets the page's clock (Date) to a local time and holds it there until the
+ * test calls window.fakeClock.start(), so the page is in the same state however long it took to
+ * load. fakeClock.jump(ms) moves the clock forward at once. Timers (setTimeout) still run on real
+ * time, so the page's minute tick fires when the fake clock reaches the next minute.
+ * @param {number[]} parts - new Date() arguments: year, month (0-based), day, hours, minutes, seconds, ms
+ */
+const fakeClock = (parts) => `(() => {
+  const RealDate = Date;
+  let base = new RealDate(${parts.join(', ')}).getTime();
+  let startedAt = null; // real time the clock started running; null while held
+  const now = () => base + (startedAt === null ? 0 : RealDate.now() - startedAt);
+  function FakeDate(...args) {
+    if (!new.target) return new RealDate(now()).toString();
+    return args.length === 0 ? new RealDate(now()) : new RealDate(...args);
+  }
+  FakeDate.prototype = RealDate.prototype;
+  FakeDate.now = now;
+  FakeDate.parse = RealDate.parse;
+  FakeDate.UTC = RealDate.UTC;
+  window.Date = FakeDate;
+  window.fakeClock = {
+    start: () => { base = now(); startedAt = RealDate.now(); },
+    jump: (ms) => { base += ms; },
+  };
+})();`;
+
+// Hours logic run here in Node, to work out what the pages should show at a fake time
+const hoursLogic = loadBrowserScripts(['js/common.js']);
+
+/**
+ * Each dining location's pill and next-change text at a local time, keyed by name.
+ * @param {object[]} locations - dining.json "locations"
+ * @param {number[]} parts - new Date() arguments, as for fakeClock()
+ * @returns {Object<string, string>} e.g. { 'Starbucks': 'CLOSED · Opens Monday at 7:30 AM' }
+ */
+const statusesAt = (locations, parts) => Object.fromEntries(locations.map((loc) => {
+  const change = hoursLogic('nextChange')(loc, new Date(...parts));
+  return [loc.name, `${change.open ? 'OPEN' : 'CLOSED'} · ${normalizeSpaces(change.text)}`];
+}));
+
+/**
+ * The "Today: …" line a dining card should show on a day.
+ * @param {object} location
+ * @param {string} day - 'mon' … 'sun'
+ */
+const todayLine = (location, day) => {
+  const blocks = location.hours[day] || [];
+  return `Today: ${blocks.length === 0 ? 'Closed today'
+    : blocks.map((b) => `${b.meal} ${normalizeSpaces(hoursLogic('formatHHMM')(b.open))}–${normalizeSpaces(hoursLogic('formatHHMM')(b.close))}`).join(' · ')}`;
+};
+
+// Dining page: each card's pill + countdown, and its "Today:" line, keyed by location name
+const CARD_STATUSES = `Object.fromEntries([...document.querySelectorAll('#diningCards article[data-id]')].map((a) => [
+  a.querySelector('h2').textContent,
+  a.querySelector('.status-pill').textContent + ' · ' + a.querySelector('.js-countdown').textContent.replace(/[\\u202f\\u00a0]/g, ' ')]))`;
+const CARD_TODAY = `Object.fromEntries([...document.querySelectorAll('#diningCards article[data-id]')].map((a) => [
+  a.querySelector('h2').textContent, [...a.querySelectorAll('p')].map((p) => p.textContent).find((t) => t.startsWith('Today:'))]))`;
+// Dashboard: each "Dining right now" row's pill + next change, keyed by location name
+const ROW_STATUSES = `Object.fromEntries([...document.querySelectorAll('#diningNow .dining-row')].map((li) => [
+  li.querySelector('.fw-semibold').textContent,
+  li.querySelector('.status-pill').textContent + ' · ' + li.querySelector('.small').textContent.replace(/[\\u202f\\u00a0]/g, ' ')]))`;
+
+// A made-up Open-Meteo forecast, so weather checks never depend on the real service
+const FAKE_FORECAST = {
+  current: { temperature_2m: 60, weather_code: 1 },
+  daily: {
+    time: ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05'],
+    temperature_2m_max: [65, 65, 65, 65, 65], temperature_2m_min: [45, 45, 45, 45, 45], weather_code: [1, 1, 1, 1, 1],
+  },
+};
+
+// The weather card: loading spinner, forecast shown, Retry button, and whether it is a live region
+const WEATHER_STATE = `({
+  loading: !!document.querySelector('#weatherBody .spinner-border') && document.getElementById('weatherBody').textContent.includes('Loading weather'),
+  loaded: !!document.querySelector('#weatherBody .weather-now'),
+  retry: !!document.getElementById('weatherRetry'),
+  live: document.getElementById('weatherBody').getAttribute('aria-live'),
+})`;
+
+// Ways localStorage can be broken when a page opens, each as an initScript. The three keys are the
+// dining favorites, the map's saved spots and the theme; anything unusable must count as "nothing saved".
+const STORAGE_KEYS = ['ph-dining-favorites', 'ph-saved-spots', 'ph-theme'];
+const setAll = (values) => `(() => { ${STORAGE_KEYS.map((k, i) => `localStorage.setItem('${k}', ${JSON.stringify(values[i])});`).join(' ')} })();`;
+const BROKEN_STORAGE = [
+  { name: 'cleared', script: 'localStorage.clear();' },
+  { name: 'not valid JSON', script: setAll(['{not json', '[oops', 'dark']) },
+  { name: 'wrong types', script: setAll(['{"pitts":true}', '"library"', '42']) },
+  { name: 'junk inside the arrays', script: setAll(['[null,7,{"id":"pitts"},"hill-grill","no-such-place"]', '[null,["x"],5,"no-such-place"]', '["dark"]']), favorite: 'hill-grill' },
+  // Like Safari with "Block all cookies": every read and write throws
+  { name: 'blocked', script: "Storage.prototype.getItem = Storage.prototype.setItem = () => { throw new DOMException('blocked (test)', 'SecurityError'); };", blocked: true },
+];
+
+/** Read a localStorage key in the page, or 'blocked' when storage throws. */
+const storedValue = (key) => `(() => { try { return localStorage.getItem('${key}'); } catch { return 'blocked'; } })()`;
+
 /* ---------- The tests ---------- */
 
 const chromePath = findChrome();
@@ -1015,7 +1148,7 @@ const skip = !chromePath && !process.env.CI
   ? 'Chrome not found (set CHROME_PATH to run the browser smoke test)'
   : false;
 
-test('pages render in headless Chrome without errors', { skip, timeout: 240000 }, async (t) => {
+test('pages render in headless Chrome without errors', { skip, timeout: 360000 }, async (t) => {
   assert.ok(chromePath, 'Chrome is required in CI; set CHROME_PATH');
   const dining = readJSON('data/dining.json');
   const places = readJSON('data/locations.json').places;
@@ -1678,6 +1811,194 @@ test('pages render in headless Chrome without errors', { skip, timeout: 240000 }
       const gap = await fitGap(page, places.filter((p) => listed.includes(p.id)));
       assert.equal(gap.zoom, gap.expectedZoom, 'the map already fits the filtered places');
     }, { reducedMotion: true });
+
+    /* ---------- Edge cases (PH-29) ---------- */
+
+    // Fake times against the real dining.json. Each page opens with its clock held at a moment
+    // just before an open/close minute (or midnight), so the "before" state can be checked
+    // however long the page took to load; then the clock runs and the minute tick must update
+    // the page on that minute, not up to a minute later. Favorites are cleared so cards keep
+    // dining.json order.
+    const clockAt = (parts) => `localStorage.removeItem('ph-dining-favorites'); ${fakeClock(parts)}`;
+    const FRI_BEFORE_CLOSE = [2026, 11, 18, 13, 59, 58];
+    const FRI_CLOSE = [2026, 11, 18, 14, 0, 0];
+    await checkSubtest('dining.html (fake Friday 1:59:58 PM): pills and countdowns change on the 2:00 PM closing minute', 'dining.html', async (page) => {
+      assert.notDeepEqual(statusesAt(dining.locations, FRI_BEFORE_CLOSE), statusesAt(dining.locations, FRI_CLOSE),
+        'something in dining.json changes at 2:00 PM on a Friday');
+      await expectEventually(page, CARD_STATUSES, statusesAt(dining.locations, FRI_BEFORE_CLOSE), 'at 1:59:58 PM');
+      await page.evaluate('fakeClock.start()');
+      await expectEventually(page, CARD_STATUSES, statusesAt(dining.locations, FRI_CLOSE),
+        'at 2:00 PM, within seconds: never OPEN after closing, never "0m"');
+    }, { initScript: clockAt(FRI_BEFORE_CLOSE) });
+
+    // Hidden tabs' timers can run a minute late, so coming back to the tab refreshes at once
+    const FRI_EARLY = [2026, 11, 18, 13, 58, 0, 100];
+    await checkSubtest('dining.html (fake Friday 1:58 PM): coming back to the tab refreshes the countdowns', 'dining.html', async (page) => {
+      await expectEventually(page, CARD_STATUSES, statusesAt(dining.locations, FRI_EARLY), 'at 1:58 PM');
+      // The next tick is a minute away; jump past 2:00 PM and "come back" to the tab
+      await page.evaluate("fakeClock.jump(2 * 60 * 1000); document.dispatchEvent(new Event('visibilitychange'))");
+      await expectEventually(page, CARD_STATUSES, statusesAt(dining.locations, [2026, 11, 18, 14, 0, 0, 100]),
+        'shown again: up to date at once, without waiting for the tick');
+    }, { initScript: clockAt(FRI_EARLY) });
+
+    const SUN_BEFORE_BRUNCH = [2026, 11, 20, 10, 29, 58];
+    const SUN_BRUNCH = [2026, 11, 20, 10, 30, 0];
+    await checkSubtest('dining.html (fake Sunday 10:29:58 AM): Brunch filter, and "Open now" picks up brunch on the minute', 'dining.html', async (page) => {
+      await expectEventually(page, CARD_IDS, dining.locations.map((l) => l.id), 'every card is shown');
+      const brunch = dining.locations.filter((l) => (l.hours.sun || []).some((b) => b.meal === 'Brunch')).map((l) => l.id);
+      assert.ok(brunch.length > 0, 'dining.json has a Sunday brunch');
+      assert.equal(await chooseMeal(page, 'Brunch'), 'sun', 'the page thinks it is Sunday');
+      await expectEventually(page, CARD_IDS, brunch, 'Brunch: the places serving brunch today');
+      await chooseMeal(page, '');
+
+      const openAt = (parts) => dining.locations.filter((l) => hoursLogic('isOpenNow')(l, new Date(...parts)).open).map((l) => l.id);
+      assert.notDeepEqual(openAt(SUN_BEFORE_BRUNCH), openAt(SUN_BRUNCH), 'brunch opens at 10:30');
+      await page.evaluate("(() => { const box = document.getElementById('openNow'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await expectEventually(page, CARD_IDS, openAt(SUN_BEFORE_BRUNCH), 'Open now at 10:29:58 AM');
+      await page.evaluate('fakeClock.start()');
+      await expectEventually(page, CARD_IDS, openAt(SUN_BRUNCH), 'Open now at 10:30 AM: brunch has started');
+      await expectEventually(page, FILTER_NOTE, noteFor(openAt(SUN_BRUNCH).length, dining.locations.length), 'the new count is announced');
+      const expected = statusesAt(dining.locations, SUN_BRUNCH);
+      const shown = await page.evaluate(CARD_STATUSES);
+      Object.entries(shown).forEach(([name, status]) => assert.equal(status, expected[name], `${name} at 10:30 AM`));
+    }, { initScript: clockAt(SUN_BEFORE_BRUNCH) });
+
+    const FRI_NIGHT = [2026, 11, 18, 23, 59, 58];
+    const SAT_MIDNIGHT = [2026, 11, 19, 0, 0, 0];
+    await checkSubtest('dining.html (fake Friday 11:59:58 PM): at midnight the cards switch to Saturday', 'dining.html', async (page) => {
+      const todayFor = (day) => Object.fromEntries(dining.locations.map((l) => [l.name, todayLine(l, day)]));
+      await expectEventually(page, CARD_TODAY, todayFor('fri'), 'Friday\'s hours on each card');
+      await expectEventually(page, CARD_STATUSES, statusesAt(dining.locations, FRI_NIGHT), 'Friday 11:59:58 PM');
+      await page.evaluate('fakeClock.start()');
+      await expectEventually(page, CARD_TODAY, todayFor('sat'), 'Saturday\'s hours (or "Closed today") after midnight');
+      await expectEventually(page, CARD_STATUSES, statusesAt(dining.locations, SAT_MIDNIGHT), 'Saturday 12:00 AM');
+    }, { initScript: clockAt(FRI_NIGHT) });
+
+    const THU_NIGHT = [2026, 11, 17, 23, 59, 58];
+    const FRI_MIDNIGHT = [2026, 11, 18, 0, 0, 0];
+    await checkSubtest('index.html (fake Thursday 11:59:58 PM): "Dining right now" and the greeting roll over at midnight', 'index.html', async (page) => {
+      await expectEventually(page, ROW_STATUSES, statusesAt(dining.locations, THU_NIGHT), 'Thursday 11:59:58 PM');
+      assert.equal(await page.evaluate("document.getElementById('greeting').textContent"), 'Good evening, Panther');
+      await page.evaluate('fakeClock.start()');
+      await expectEventually(page, ROW_STATUSES, statusesAt(dining.locations, FRI_MIDNIGHT), 'Friday 12:00 AM');
+      await expectEventually(page, "document.getElementById('greeting').textContent", 'Good morning, Panther', 'a new morning');
+    }, { initScript: clockAt(THU_NIGHT) });
+
+    // Weather, answered by the test instead of Open-Meteo: offline first, then a very slow answer
+    await checkSubtest('index.html: weather offline → error + Retry; on a slow network Retry shows the loading state', 'index.html', async (page) => {
+      await expectEventually(page, WEATHER_STATE, { loading: false, loaded: false, retry: true, live: 'polite' },
+        'offline: an error with a Retry button, not a blank card or an endless spinner');
+      assert.match(await page.evaluate("document.getElementById('weatherBody').textContent"), /Weather unavailable/);
+      page.route('api.open-meteo.com', 'stall');
+      await page.evaluate("document.getElementById('weatherRetry').click()");
+      await expectEventually(page, WEATHER_STATE, { loading: true, loaded: false, retry: false, live: 'polite' },
+        'Retry on a slow network: "Loading weather…" with a spinner');
+      const deadline = Date.now() + POLL_TIMEOUT_MS;
+      while (page.stalledCount() === 0 && Date.now() < deadline) await wait(POLL_INTERVAL_MS);
+      assert.equal(page.stalledCount(), 1, 'the Retry request is waiting for an answer');
+      assert.equal((await page.evaluate(WEATHER_STATE)).loading, true, 'still loading while the request waits');
+      await page.answerStalled(FAKE_FORECAST);
+      await expectEventually(page, WEATHER_STATE, { loading: false, loaded: true, retry: false, live: 'polite' },
+        'the slow answer arrives: the forecast replaces the spinner');
+      assert.equal(await page.evaluate("document.querySelectorAll('#forecast li').length"), 5, 'five forecast days');
+    }, { intercept: { 'api.open-meteo.com': 'fail' } });
+
+    /**
+     * The Campus Map's list, search, chips, detail panel and Save spot, which must work
+     * whatever happens to the map itself. Leaves nothing saved.
+     * @param {object} page
+     * @param {string} label - what is wrong with the map, for messages
+     */
+    const checkListWorks = async (page, label) => {
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), `${label}: every place is listed`);
+      const word = places[1].name.split(' ')[0];
+      await typePlaceSearch(page, word);
+      await expectEventually(page, LIST_IDS, expectedPlaces(places, word, 'All'), `${label}: search filters the list`);
+      await typePlaceSearch(page, '');
+      await clickChip(page, otherCategory);
+      await expectEventually(page, LIST_IDS, expectedPlaces(places, '', otherCategory), `${label}: a chip filters the list`);
+      await clickChip(page, 'All');
+      await expectEventually(page, LIST_IDS, places.map((p) => p.id), `${label}: All shows every place again`);
+      await clickPlace(page, other.id);
+      await expectEventually(page, `(${DETAIL_STATE}).name`, other.name, `${label}: a list button fills the detail panel`);
+      await page.evaluate("document.getElementById('saveSpot').click()");
+      // Earlier checks may have left other ids saved, so only ask whether this one was added
+      const state = await page.evaluate(SAVE_STATE);
+      assert.deepEqual({ ...state, stored: state.stored.includes(other.id) },
+        { disabled: false, pressed: 'true', text: 'Saved', stored: true, href: osmDirections(other), newTab: true },
+        `${label}: Save spot and Directions work`);
+      await page.evaluate("document.getElementById('saveSpot').click()"); // un-save, for the checks after this one
+    };
+    // Every tile drawn on the map, and how many of them loaded
+    const TILES = "({ tiles: document.querySelectorAll('#map img.leaflet-tile').length, loaded: document.querySelectorAll('#map img.leaflet-tile-loaded').length })";
+
+    for (const [mode, label] of [['fail', 'tiles offline'], ['stall', 'tiles very slow']]) {
+      await checkSubtest(`map.html (${label}): pins, list, search and Save spot still work`, 'map.html', async (page) => {
+        await checkListWorks(page, label);
+        assert.equal(await page.evaluate("document.querySelectorAll('#map .leaflet-marker-icon').length"), places.length,
+          `${label}: every pin is on the map`);
+        const tiles = await page.evaluate(TILES);
+        assert.ok(tiles.tiles > 0 && tiles.loaded === 0, `${label}: no tile loaded (${JSON.stringify(tiles)})`);
+      }, { intercept: { 'tile.openstreetmap.org': mode } });
+    }
+
+    // Leaflet itself (from the unpkg CDN) unreachable: the map can't be drawn, but the rest of the page works
+    await checkSubtest('map.html?spot= (Leaflet CDN offline): a message in the map\'s place; the list, ?spot= and Save spot work',
+      `map.html?spot=${encodeURIComponent(spot.id)}`, async (page) => {
+        await expectEventually(page, `(${DETAIL_STATE}).name`, spot.name, '?spot= still selects the place');
+        assert.deepEqual(await page.evaluate(DETAIL_STATE),
+          { name: spot.name, directionsDisabled: false, currentListIds: [spot.id], activePins: 0 },
+          'its list button is highlighted (there are no pins)');
+        assert.equal(await page.evaluate("typeof L"), 'undefined', 'Leaflet really did not load');
+        assert.match(await page.evaluate("document.getElementById('map').textContent"), /map could not be loaded/i,
+          'the map area says the map could not be loaded');
+        await checkListWorks(page, 'Leaflet offline');
+      }, { intercept: { 'unpkg.com/leaflet': 'fail' } });
+
+    // Cleared, corrupt or blocked localStorage: every page opens without an error, treats it as
+    // "nothing saved" (the theme follows the OS, light here), and saving works again afterwards
+    for (const broken of BROKEN_STORAGE) {
+      const stored = (value) => (broken.blocked ? 'blocked' : value);
+      await checkSubtest(`index.html (localStorage ${broken.name}): no saved spots, theme from the OS, the toggle still saves`, 'index.html', async (page) => {
+        await expectEventually(page, "document.querySelectorAll('#diningNow .dining-row').length", dining.locations.length,
+          '"Dining right now" filled');
+        await expectEventually(page, SAVED_CARD, { links: [], text: SAVED_EMPTY_TEXT }, '"My saved spots": the empty state');
+        assert.equal(await page.evaluate("document.documentElement.getAttribute('data-bs-theme')"), 'light', 'theme: the OS setting');
+        await page.evaluate("document.getElementById('themeToggle').click()");
+        assert.deepEqual(await page.evaluate(`[document.documentElement.getAttribute('data-bs-theme'), ${storedValue('ph-theme')}]`),
+          ['dark', stored('"dark"')], 'the toggle switches to dark and saves it');
+      }, { initScript: broken.script });
+
+      await checkSubtest(`dining.html (localStorage ${broken.name}): every card, usable favorites, a star still saves`, 'dining.html', async (page) => {
+        /** Card ids with these favorites first, each group in dining.json order (like the page). */
+        const favoritesFirst = (favs) => {
+          const ids = dining.locations.map((l) => l.id);
+          return [...ids.filter((id) => favs.includes(id)), ...ids.filter((id) => !favs.includes(id))];
+        };
+        const expectedOrder = favoritesFirst([broken.favorite]);
+        await expectEventually(page, CARD_IDS, expectedOrder,
+          broken.favorite ? `the one usable favorite (${broken.favorite}) first` : 'every card, in dining.json order');
+        const target = expectedOrder[expectedOrder.length - 1];
+        await page.evaluate(`[...document.querySelectorAll('#diningCards article[data-id]')]
+          .find((a) => a.dataset.id === ${JSON.stringify(target)}).querySelector('.fav-btn').click()`);
+        await expectEventually(page, CARD_IDS, favoritesFirst([broken.favorite, target]), 'the starred card moves up');
+        const saved = await page.evaluate(storedValue('ph-dining-favorites'));
+        if (broken.blocked) assert.equal(saved, 'blocked');
+        else assert.ok(JSON.parse(saved).includes(target), `the favorite is saved as a valid list (${saved})`);
+      }, { initScript: broken.script });
+
+      await checkSubtest(`map.html (localStorage ${broken.name}): nothing saved, Save spot still saves`, 'map.html', async (page) => {
+        await expectEventually(page, LIST_IDS, places.map((p) => p.id), 'every place is listed');
+        await clickPlace(page, spot.id);
+        assert.equal((await page.evaluate(SAVE_STATE.replace("JSON.parse(localStorage.getItem('ph-saved-spots') || '[]')", 'null'))).pressed,
+          'false', 'not shown as saved');
+        await page.evaluate("document.getElementById('saveSpot').click()");
+        assert.equal(await page.evaluate("document.getElementById('saveSpot').getAttribute('aria-pressed')"), 'true', 'Save spot works');
+        const saved = await page.evaluate(storedValue('ph-saved-spots'));
+        if (broken.blocked) assert.equal(saved, 'blocked');
+        else assert.ok(JSON.parse(saved).includes(spot.id), `the spot is saved as a valid list (${saved})`);
+      }, { initScript: broken.script });
+    }
   } finally {
     // Close everything that keeps Node's event loop alive, or the test process never exits.
     // Each step tolerates the earlier ones having failed (or never started).

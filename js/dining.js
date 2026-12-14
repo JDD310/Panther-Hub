@@ -483,7 +483,7 @@ async function initDining() {
     }
     applyFilters({ announce: false }); // first render honors any values the browser restored
     initHoursSelector();
-    setInterval(onMinuteTick, 60 * 1000); // countdowns (and open-now results) refresh every minute
+    everyMinute(onMinuteTick); // countdowns (and open-now results) refresh every minute
   } catch (err) {
     console.error('Could not load dining.json:', err);
     document.getElementById('diningCards').innerHTML =

@@ -364,3 +364,122 @@ test('prefersReducedMotion follows the OS "reduce motion" setting', () => {
   assert.equal(reduced({ matchMedia: fakeMatchMedia(false, { reducedMotion: true }) }), true, 'OS asks for reduced motion');
   assert.equal(reduced({ matchMedia: fakeMatchMedia(true, { reducedMotion: true }) }), true, 'independent of the dark-mode setting');
 });
+
+/* ---------- Edge cases (PH-29): fake times against the real dining.json ---------- */
+
+const THU = 17; const SUN = 20;
+const atSec = (day, hh, mm, ss, ms = 0) => new Date(2026, 11, day, hh, mm, ss, ms);
+const realLocations = readJSON('data/dining.json').locations;
+const real = Object.fromEntries(realLocations.map((loc) => [loc.id, loc]));
+
+/**
+ * Every location's open state and next-change text at `now`, spaces normalized.
+ * @param {Date} now
+ * @returns {Object<string, string>} id → e.g. "OPEN · Lunch ends in 3h"
+ */
+const statusAt = (now) => Object.fromEntries(realLocations.map((loc) => {
+  const change = nextChange(loc, now);
+  return [loc.id, `${change.open ? 'OPEN' : 'CLOSED'} · ${normalizeSpaces(change.text)}`];
+}));
+
+test('11:59 PM → 12:01 AM: closed overnight, counting down to the morning', () => {
+  assert.deepEqual(statusAt(at(THU, 23, 59)), {
+    pitts: 'CLOSED · Opens tomorrow at 7:30 AM',
+    'hill-grill': 'CLOSED · Opens tomorrow at 11:00 AM',
+    starbucks: 'CLOSED · Opens tomorrow at 7:30 AM',
+  }, 'Thursday 11:59 PM');
+  assert.deepEqual(statusAt(at(FRI, 0, 1)), {
+    pitts: 'CLOSED · Breakfast starts in 7h 29m',
+    'hill-grill': 'CLOSED · Lunch starts in 10h 59m',
+    starbucks: 'CLOSED · Morning starts in 7h 29m',
+  }, 'Friday 12:01 AM: the new day\'s first block');
+});
+
+test('Friday night → Saturday: weekend closures skip ahead to Monday', () => {
+  assert.deepEqual(statusAt(at(FRI, 18, 59)), {
+    pitts: 'OPEN · Dinner ends in 1m',
+    'hill-grill': 'CLOSED · Opens Monday at 11:00 AM',
+    starbucks: 'CLOSED · Opens Monday at 7:30 AM',
+  }, 'Friday 6:59 PM (Friday dinner ends at 7:00, not 7:30)');
+  assert.deepEqual(statusAt(at(FRI, 23, 59)), {
+    pitts: 'CLOSED · Opens tomorrow at 10:30 AM',
+    'hill-grill': 'CLOSED · Opens Monday at 11:00 AM',
+    starbucks: 'CLOSED · Opens Monday at 7:30 AM',
+  }, 'Friday 11:59 PM');
+  assert.deepEqual(statusAt(at(SAT, 0, 1)), {
+    pitts: 'CLOSED · Brunch starts in 10h 29m',
+    'hill-grill': 'CLOSED · Opens Monday at 11:00 AM',
+    starbucks: 'CLOSED · Opens Monday at 7:30 AM',
+  }, 'Saturday 12:01 AM');
+  assert.deepEqual(statusAt(at(SUN, 23, 59)), {
+    pitts: 'CLOSED · Opens tomorrow at 7:30 AM',
+    'hill-grill': 'CLOSED · Opens tomorrow at 11:00 AM',
+    starbucks: 'CLOSED · Opens tomorrow at 7:30 AM',
+  }, 'Sunday 11:59 PM: Monday is "tomorrow" again');
+});
+
+test('Sunday brunch opens and closes on the minute', () => {
+  assert.equal(statusAt(at(SUN, 10, 29)).pitts, 'CLOSED · Brunch starts in 1m');
+  assert.equal(statusAt(at(SUN, 10, 30)).pitts, 'OPEN · Brunch ends in 2h 30m', 'open at exactly 10:30');
+  assert.equal(statusAt(atSec(SUN, 12, 59, 30)).pitts, 'OPEN · Brunch ends in 1m', '30 s left rounds up, never "0m"');
+  assert.equal(statusAt(at(SUN, 13, 0)).pitts, 'CLOSED · Dinner starts in 4h', 'closed at exactly 1:00');
+  assert.equal(isOpenNow(real.pitts, at(SUN, 12, 0)).block.meal, 'Brunch');
+});
+
+test('exactly at an open or close minute (and one millisecond either side)', () => {
+  const cases = [
+    { id: 'hill-grill', day: FRI, open: [11, 0], close: [14, 0] },
+    { id: 'starbucks', day: MON, open: [16, 0], close: [22, 0] },
+    { id: 'pitts', day: THU, open: [17, 0], close: [19, 30] },
+  ];
+  cases.forEach(({ id, day, open, close }) => {
+    const loc = real[id];
+    const openAt = at(day, ...open);
+    const closeAt = at(day, ...close);
+    const just = (date, ms) => new Date(date.getTime() + ms);
+    assert.equal(isOpenNow(loc, just(openAt, -1)).open, false, `${id}: closed 1 ms before opening`);
+    assert.equal(isOpenNow(loc, openAt).open, true, `${id}: open on the opening minute`);
+    assert.equal(isOpenNow(loc, just(closeAt, -1)).open, true, `${id}: open 1 ms before closing`);
+    assert.equal(isOpenNow(loc, closeAt).open, false, `${id}: closed on the closing minute`);
+    assert.equal(nextChange(loc, just(closeAt, -1)).text.endsWith(' 1m'), true, `${id}: last moment shows 1m`);
+    assert.equal(nextChange(loc, openAt).at.getTime(), closeAt.getTime(), `${id}: counts down to the close`);
+  });
+});
+
+test('a place open one day a week still shows when it next opens', () => {
+  const weekly = { hours: { mon: [{ meal: 'Lunch', open: '11:00', close: '13:00' }] } };
+  const after = nextChange(weekly, at(MON, 14));
+  assert.equal(normalizeSpaces(after.text), 'Opens Monday at 11:00 AM', 'not "No upcoming hours posted"');
+  assert.equal(after.at.getTime(), at(MON + 7, 11).getTime(), 'a week later');
+  assert.equal(normalizeSpaces(nextChange(weekly, at(TUE, 9)).text), 'Opens Monday at 11:00 AM');
+});
+
+test('real dining.json, every minute of a week: the countdown is never negative, "0m" or stuck', () => {
+  const start = at(MON, 0, 0);
+  realLocations.forEach((loc) => {
+    let prev = null;
+    for (let minute = 0; minute < 7 * 24 * 60; minute += 1) {
+      // Each minute exactly on the minute and with 1 ms to go, as a refresh tick could land either way
+      [0, 59999].forEach((extra) => {
+        const now = new Date(start.getTime() + minute * 60000 + extra);
+        const change = nextChange(loc, now);
+        const where = `${loc.id} at ${now}`;
+        assert.ok(change.at, `always a next change: ${where}`);
+        assert.ok(change.ms > 0, `in the future: ${where}`);
+        assert.doesNotMatch(change.text, /-|\b0m\b|\b0h\b|<1m/, `no negative, 0m or <1m countdown: ${where}`);
+        if (extra === 0 && prev && prev.at.getTime() === change.at.getTime()) {
+          assert.equal(prev.ms - change.ms, 60000, `counting down to the same change, it drops by a minute: ${where}`);
+        }
+        if (extra === 0) prev = change;
+      });
+    }
+  });
+});
+
+test('msUntilNextMinute: the wait until the clock next shows :00 seconds', () => {
+  const msUntilNextMinute = get('msUntilNextMinute');
+  assert.equal(msUntilNextMinute(atSec(FRI, 13, 59, 30, 250)), 29750);
+  assert.equal(msUntilNextMinute(atSec(FRI, 13, 59, 59, 999)), 1);
+  assert.equal(msUntilNextMinute(atSec(FRI, 14, 0, 0, 0)), 60000, 'on the minute: wait a whole minute');
+  assert.equal(msUntilNextMinute(atSec(SAT, 23, 59, 58)), 2000, 'across midnight');
+});
