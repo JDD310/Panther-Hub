@@ -162,16 +162,6 @@ Every page, in light and dark mode:
 
 The smoke test checks the skip link, the focus ring, the 44px targets at phone and desktop widths, Enter/Space on pins, list buttons and Save spot, focus after Retry, and the reduced-motion map. `tests/pages.test.js` checks the headings, labels, icon-only buttons and new-tab links.
 
-### Lighthouse scores
-
-> **TODO (not run yet):** run Lighthouse on the live site (Chrome DevTools → Lighthouse → Mode: Navigation, Device: Mobile and Desktop) and fill in the scores below. Add WAVE results too if you run it.
-
-| Page | Accessibility | Performance | Best Practices | SEO |
-| --- | --- | --- | --- | --- |
-| Dashboard | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-| Dining | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-| Campus Map | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-
 ## Data sources and credits
 
 - **Weather:** [Open-Meteo](https://open-meteo.com/) forecast API (free for non-commercial use, no API key). The weather card links to Open-Meteo.
