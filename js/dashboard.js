@@ -216,7 +216,7 @@ async function loadDiningNow() {
     const data = await fetchJSON('data/dining.json');
     diningLocations = data.locations;
     renderDiningNow();
-    setInterval(renderDiningNow, 60 * 1000);
+    everyMinute(renderDiningNow);
   } catch (err) {
     console.error('Could not load dining hours:', err);
     document.getElementById('diningNow').innerHTML =

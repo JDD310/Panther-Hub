@@ -175,7 +175,8 @@ function nextChange(location, now = new Date()) {
   }
 
   // Closed → look ahead up to 7 days for the next block that starts after now
-  for (let offset = 0; offset < 7; offset += 1) {
+  // (offset 7 = the same weekday next week, for a place open only one day a week)
+  for (let offset = 0; offset <= 7; offset += 1) {
     const day = new Date(now);
     day.setDate(now.getDate() + offset);
     const upcoming = getBlocksForDay(location, day).find((b) => b.start > now);
@@ -194,6 +195,37 @@ function nextChange(location, now = new Date()) {
   }
 
   return { open: false, at: null, ms: Infinity, text: 'No upcoming hours posted' };
+}
+
+/**
+ * Milliseconds from `now` until the clock reaches the next whole minute.
+ * @param {Date} [now=new Date()]
+ * @returns {number} 1–60000, e.g. 29750 at 1:59:30.250 PM
+ */
+function msUntilNextMinute(now = new Date()) {
+  return 60000 - (now.getSeconds() * 1000 + now.getMilliseconds());
+}
+
+/**
+ * Run `callback` at the start of every clock minute, so an OPEN/CLOSED pill and its
+ * countdown change on the minute they should. A plain 60-second interval starts whenever
+ * the page loaded, so it could still show "OPEN · ends in 1m" up to 59 seconds after closing.
+ * @param {() => void} callback
+ */
+function everyMinute(callback) {
+  /**
+   * Wait for the next minute (50 ms past it: a timer a hair early would show the old minute),
+   * then set up the next wait before running, so a callback that throws can't stop the refresh.
+   */
+  const schedule = () => setTimeout(() => {
+    schedule();
+    callback();
+  }, msUntilNextMinute() + 50);
+  schedule();
+  // Back on the tab → refresh now: browsers slow down timers in hidden tabs, by up to a minute
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') callback();
+  });
 }
 
 /**
