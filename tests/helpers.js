@@ -120,15 +120,16 @@ function fakeThemeButton() {
  * Pass matchMedia (e.g. fakeMatchMedia(true)) to simulate the OS theme; without it
  * the sandbox has no matchMedia at all, like a browser that can't tell.
  * Pass elements ({ id: fakeElement }) for document.getElementById() to find; `window`
- * is a fakeWindow(), reachable as get('window').
+ * is a fakeWindow(), reachable as get('window'). Pass globals (e.g. { setTimeout }) to add more.
  * @returns {(name: string) => any} get(name) returns a top-level function/const,
  *   or the value of any expression, e.g. get("document.documentElement.getAttribute('data-bs-theme')")
  */
-function loadBrowserScripts(files, { localStorage = fakeStorage(), matchMedia, elements = {} } = {}) {
+function loadBrowserScripts(files, { localStorage = fakeStorage(), matchMedia, elements = {}, globals = {} } = {}) {
   const context = vm.createContext({
     console,
     localStorage,
     URLSearchParams, // a browser global that a bare vm context doesn't have
+    ...globals,
     ...(matchMedia ? { matchMedia } : {}),
     window: fakeWindow(),
     document: {
