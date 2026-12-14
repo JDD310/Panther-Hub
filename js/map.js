@@ -445,8 +445,8 @@ let renderedKey = null;
 
 /**
  * Does a place match the search text? Checks everything the page shows about
- * it: name, category, area, and description, e.g. "quad" finds the Main Quad
- * and buildings on the Central quad, "coffee" finds Starbucks.
+ * it: name, category, area, and description, e.g. "quad" finds the Residential
+ * Quadrangle and Candler Hall (its area is on the quad), "coffee" finds Starbucks.
  * @param {object} place
  * @param {string} query - already trimmed + lowercased
  */

@@ -1,16 +1,16 @@
 {
-  "center": { "lat": 33.04, "lng": -85.03 },
-  "coordinatesVerified": false,
-  "note": "PLACEHOLDER names and coordinates spread around the plan's campus center. Replace each with real buildings and lat/lng from openstreetmap.org (right-click → Show address) per Jira PH-6.",
+  "center": { "lat": 33.0385, "lng": -85.0431 },
+  "coordinatesVerified": true,
+  "note": "Real LaGrange College places, checked December 2026 (Jira PH-6). Buildings were identified on the college's 2024 campus map and 2017 illustrated map, and each building pin sits inside that building's OpenStreetMap footprint. The OSM base map shows two wrong or unconfirmed building labels. It calls Smith Hall \"William Banks Library\": USGS's own Smith Hall point and the National Register of Historic Places location for Smith Hall both fall in that footprint, and Banks Hall, the library until 2009, is the building by Springdale Drive. It calls the Callaway Academic Building \"Samuel C Dobbs Hall\", a USGS name that appears on none of the college's current maps or building lists; we could not find what it refers to, so that identification rests on the college's maps alone and is not confirmed on site. The Hudson Lab Sciences Building, the two parking lots and the Residential Quadrangle have no OSM outline, so their pins are approximate: placed on aerial imagery (Esri World Imagery) where the 2024 campus map shows them. The college does not name its lots: \"Vernon Street Lot\" and \"West Lot\" are descriptive names used only by this site. Starbucks (Panther Café) is inside the Lewis Library: its pin marks the building, not the café's room. The center is the Lewis Library, which the college calls the center of campus; js/dashboard.js uses the same point for the weather.",
   "places": [
     {
       "id": "library",
-      "name": "Campus Library",
+      "name": "Frank & Laura Lewis Library",
       "category": "Study",
-      "lat": 33.0412,
-      "lng": -85.0312,
-      "area": "Library",
-      "description": "Quiet floors, plenty of outlets, printing, and group study rooms you can reserve.",
+      "lat": 33.03843,
+      "lng": -85.04303,
+      "area": "Center of the Hill Campus",
+      "description": "Individual and group study rooms, the PACE tutoring lab, and the Moshell Learning Center, a study area open 24 hours a day. Library hours in fall and spring: Mon–Thu 9 AM–11 PM, Fri 9 AM–5 PM, Sun 2–11 PM, closed Saturday.",
       "image": "img/lewis-library.jpg",
       "alt": "Corner of the Frank & Laura Lewis Library: its name in metal letters above tall glass windows, with potted hydrangeas and a wooden bench",
       "width": 360,
@@ -27,82 +27,127 @@
       "id": "pitts",
       "name": "Pitts Dining Hall",
       "category": "Dining",
-      "lat": 33.0403,
-      "lng": -85.0296,
-      "area": "Student center area",
-      "description": "Main all-you-care-to-eat dining hall. Breakfast, lunch, and dinner on weekdays; brunch on weekends."
+      "lat": 33.03943,
+      "lng": -85.04313,
+      "area": "Hill Campus, between Turner Hall and Smith Hall",
+      "description": "The main dining hall: breakfast, lunch, and dinner on weekdays; brunch and dinner on weekends. The gift shop, post office, and printing center are on the bottom floor."
     },
     {
       "id": "hill-grill",
       "name": "The Hill Grill & Bistro",
       "category": "Dining",
-      "lat": 33.0398,
-      "lng": -85.0305,
-      "area": "Student center area",
-      "description": "Burgers, sandwiches, and grab-and-go meals. Good for a quick bite between classes."
+      "lat": 33.0392,
+      "lng": -85.04361,
+      "area": "Turner Hall (Mabry Gipson Student Center)",
+      "description": "The campus grill, in the student center on Turner Hall's first two floors, which also hold the Jones Zone game room. Lunch on weekdays, late dinner Monday through Thursday."
     },
     {
       "id": "starbucks",
-      "name": "Starbucks",
+      "name": "Starbucks (Panther Café)",
       "category": "Dining",
-      "lat": 33.0408,
-      "lng": -85.0302,
-      "area": "Library area",
-      "description": "Coffee and snacks. Busy before 9 AM; quieter in the evening block."
+      "lat": 33.03866,
+      "lng": -85.0432,
+      "area": "Lewis Library, Moshell Learning Center",
+      "description": "Starbucks espresso drinks, brewed coffee, teas, smoothies, and grab-and-go snacks, inside the library's 24-hour study area. Open mornings and evenings Monday through Thursday, Friday mornings."
     },
     {
-      "id": "academic-1",
-      "name": "Main Academic Building",
+      "id": "smith-hall",
+      "name": "Smith Hall",
       "category": "Academic",
-      "lat": 33.0418,
-      "lng": -85.0294,
-      "area": "Central quad",
-      "description": "General classrooms and faculty offices. Lounge seating on the first floor."
+      "lat": 33.03931,
+      "lng": -85.04269,
+      "area": "Hill Campus, north side",
+      "description": "The oldest building on campus (mostly built around 1850), on the National Register of Historic Places. The Department of Business, Student Engagement offices, and classrooms. The base map mislabels it \"William Banks Library\"."
+    },
+    {
+      "id": "callaway-academic",
+      "name": "Fuller E. Callaway Academic Building",
+      "category": "Academic",
+      "lat": 33.03944,
+      "lng": -85.04209,
+      "area": "Hill Campus, near Broad Street",
+      "description": "Classrooms and offices for humanities and social science programs, including History and Sociology. Renovated in 2023. Identified from the college's campus maps but not confirmed on site; the base map labels it \"Samuel C Dobbs Hall\"."
     },
     {
       "id": "science",
-      "name": "Science Building",
+      "name": "Ida Callaway Hudson Lab Sciences Building",
       "category": "Academic",
-      "lat": 33.0391,
-      "lng": -85.0318,
-      "area": "South campus",
-      "description": "Labs and lecture halls for biology, chemistry, and physics."
+      "lat": 33.03799,
+      "lng": -85.04179,
+      "area": "Vernon Street at Park Avenue",
+      "description": "Opened in 2017: 40,000 square feet of teaching and research labs for Biology, Chemistry and Physics, and Psychological Sciences. Approximate pin, placed from aerial photos."
+    },
+    {
+      "id": "lamar-dodd",
+      "name": "Lamar Dodd Art Center",
+      "category": "Academic",
+      "lat": 33.0343,
+      "lng": -85.04603,
+      "area": "South Campus, 310 Panther Way",
+      "description": "Art classes and studios, plus gallery space for the college's art collection."
     },
     {
       "id": "quad",
-      "name": "Main Quad",
+      "name": "Residential Quadrangle",
       "category": "Study",
-      "lat": 33.0410,
-      "lng": -85.0288,
-      "area": "Central quad",
-      "description": "Outdoor benches and shade trees. Good for studying on nice days; no outlets."
+      "lat": 33.03884,
+      "lng": -85.04461,
+      "area": "Between Candler Hall and Hawkins Hall",
+      "description": "Open lawn framed by Candler Hall to the north and Hawkins Hall to the south. Good for reading outside on a nice day; no outlets. Approximate pin, placed from aerial photos."
     },
     {
-      "id": "residence-1",
-      "name": "Residence Hall",
+      "id": "boatwright",
+      "name": "J. K. Boatwright Hall",
       "category": "Housing",
-      "lat": 33.0425,
-      "lng": -85.0320,
-      "area": "North campus",
-      "description": "First-year housing with a 24-hour study lounge on the ground floor."
+      "lat": 33.03969,
+      "lng": -85.04392,
+      "area": "Hill Campus, off Broad Street",
+      "description": "Traditional residence hall for first-year men: three floors of double rooms, two community bathrooms on each floor, and free laundry on the second floor."
     },
     {
-      "id": "athletics",
-      "name": "Athletic Complex",
+      "id": "candler-hall",
+      "name": "Candler Hall",
+      "category": "Housing",
+      "lat": 33.03951,
+      "lng": -85.04493,
+      "area": "North end of the Residential Quadrangle",
+      "description": "Apartment-style upperclass hall: furnished two- or four-bedroom apartments with full kitchens. A community room is at the end of the east wing."
+    },
+    {
+      "id": "mariotti",
+      "name": "Alfred Mariotti Gymnasium",
       "category": "Athletics",
-      "lat": 33.0378,
-      "lng": -85.0285,
-      "area": "East campus",
-      "description": "Gym, fitness center, and home games. Check posted hours for open gym."
+      "lat": 33.03829,
+      "lng": -85.04394,
+      "area": "Hill Campus, by Vernon Street",
+      "description": "Exercise spaces and indoor athletics facilities, a short walk from the residence halls."
+    },
+    {
+      "id": "callaway-stadium",
+      "name": "Callaway Stadium",
+      "category": "Athletics",
+      "lat": 33.02682,
+      "lng": -85.04416,
+      "area": "South Campus, 801 Dallis Street",
+      "description": "Artificial-turf stadium with a large video scoreboard at the far end of South Campus, shared by the college and local high schools."
+    },
+    {
+      "id": "lot-vernon",
+      "name": "Vernon Street Lot",
+      "category": "Parking",
+      "lat": 33.03767,
+      "lng": -85.04297,
+      "area": "South side of Vernon Street, below the library",
+      "description": "Not an official lot name: this is the public lot on the south side of Vernon Street, below the library. The Gulley Gateway pedestrian bridge crosses Vernon Street from here to the Lewis Library. Every car needs a college hangtag; check the colored zone sign before you park. Approximate pin, placed from aerial photos."
     },
     {
       "id": "lot-west",
-      "name": "Student Parking — West Lot",
+      "name": "West Lot",
       "category": "Parking",
-      "lat": 33.0400,
-      "lng": -85.0335,
-      "area": "West campus",
-      "description": "Commuter and resident parking. A permit is required on weekdays."
+      "lat": 33.03826,
+      "lng": -85.04547,
+      "area": "Hill Campus, west of Candler and Hawkins halls",
+      "description": "Not an official lot name: this is the large public lot west of Candler and Hawkins halls, next to the residence halls. Every car needs a college hangtag; check the colored zone sign before you park. Approximate pin, placed from aerial photos."
     }
   ]
 }

@@ -139,6 +139,28 @@ test('locations.json: places have valid coordinates near campus and known catego
     assert.ok(Math.abs(p.lat - center.lat) < 0.05 && Math.abs(p.lng - center.lng) < 0.05,
       `${p.id} (${p.lat}, ${p.lng}) is not near the campus center (${center.lat}, ${center.lng})`);
   });
+
+  // Every filter chip finds at least one place (Jira PH-6: every wireframe category is covered)
+  chipCategories.forEach((category) => {
+    assert.ok(data.places.some((p) => p.category === category), `no place in locations.json has category "${category}"`);
+  });
+  assert.equal(typeof data.coordinatesVerified, 'boolean', 'coordinatesVerified should be true or false');
+  assertText(data.note, 'locations.json note (where the coordinates came from)');
+});
+
+test('locations.json: every dining spot has a map place, and the weather uses the campus center', () => {
+  const { center, places } = readJSON('data/locations.json');
+  // The three dining spots share their id across files (README "Adding a photo")
+  const placeIds = places.map((p) => p.id);
+  readJSON('data/dining.json').locations.forEach((loc) => {
+    assert.ok(placeIds.includes(loc.id), `dining.json "${loc.id}" has no place with that id in locations.json`);
+  });
+
+  // dashboard.js asks Open-Meteo for the weather at CAMPUS; it should be the map's center
+  const match = readText('js/dashboard.js').match(/const CAMPUS = \{ lat: (-?[\d.]+), lng: (-?[\d.]+) \}/);
+  assert.ok(match, 'js/dashboard.js should define const CAMPUS = { lat: …, lng: … }');
+  assert.deepEqual({ lat: Number(match[1]), lng: Number(match[2]) }, center,
+    'the weather location (CAMPUS in js/dashboard.js) should match "center" in locations.json');
 });
 
 test('img/: every image is compressed to 200 KB or less', () => {

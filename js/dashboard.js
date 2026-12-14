@@ -9,8 +9,8 @@
 
 /* ---------- Config ---------- */
 
-// Campus center used for the weather request (approximate — confirm per PH-6)
-const CAMPUS = { lat: 33.04, lng: -85.03 };
+// Campus center for the weather request: the Lewis Library, same point as "center" in data/locations.json
+const CAMPUS = { lat: 33.0385, lng: -85.0431 };
 
 // Open-Meteo forecast endpoint: Fahrenheit, local timezone (required for daily values), 5 days
 const WEATHER_URL =
