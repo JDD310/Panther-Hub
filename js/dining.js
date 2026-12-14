@@ -16,6 +16,7 @@ let locations = null;
  * Summarize today's meal blocks for one location, e.g.
  * "Breakfast 7:30 AM–10:00 AM · Lunch 11:00 AM–2:00 PM".
  * @param {object} location
+ * @returns {string} the summary, or "Closed today"
  */
 function todaySummary(location) {
   const blocks = location.hours[DAY_KEYS[new Date().getDay()]] || [];
@@ -26,6 +27,7 @@ function todaySummary(location) {
 /**
  * Build the HTML for one dining card (Bootstrap column + <article>).
  * @param {object} location
+ * @returns {string}
  */
 function cardHTML(location) {
   // The photo frame appears only for a location with a photo in dining.json, so a card
@@ -222,7 +224,7 @@ function initFavorites() {
 
 /* ---------- ④ Weekly hours table ---------- */
 
-// Monday-first order for the table columns
+// Monday-first order for the table columns, and the short names used in a grouped column ("Mon–Thu")
 const WEEK_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const SHORT = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 
@@ -235,6 +237,8 @@ const SHORT = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat:
 function groupDays(location) {
   const groups = [];
   WEEK_ORDER.forEach((day) => {
+    // Two days have the same hours when their meal blocks serialize to the same string;
+    // a day matching the previous group joins it, otherwise it starts a new group
     const signature = JSON.stringify(location.hours[day] || []);
     const last = groups[groups.length - 1];
     if (last && last.signature === signature) {
@@ -315,6 +319,7 @@ let renderedDay = null;
  * ticket), e.g. "coffee" matches Starbucks' kind and "grill" The Hill Grill's name.
  * @param {object} location
  * @param {string} query - already trimmed + lowercased
+ * @returns {boolean} true for an empty query
  */
 function matchesSearch(location, query) {
   if (!query) return true;
@@ -328,6 +333,7 @@ function matchesSearch(location, query) {
  * @param {object} location
  * @param {string} meal - '' means All meals
  * @param {Date} now
+ * @returns {boolean} true when no meal is chosen
  */
 function servesMealToday(location, meal, now) {
   if (!meal) return true;
@@ -399,6 +405,8 @@ function applyFilters({ announce = true, onlyIfSetChanged = false } = {}) {
   const openOnly = document.getElementById('openNow').checked;
   const now = new Date();
 
+  // The filters combine with AND: a card shows only if it passes all three (an empty
+  // search or "All meals" passes everything, and "Open now" only applies when ticked)
   const matches = sortFavoritesFirst(locations.filter((loc) =>
     matchesSearch(loc, query)
     && servesMealToday(loc, meal, now)
@@ -476,6 +484,9 @@ async function initDining() {
   initFilters();
   initFavorites(); // before the first render, so stars and order are right immediately
   try {
+    // GET data/dining.json (local file, no parameters). Shape:
+    //   { lastVerified: 'YYYY-MM-DD', note, locations: [{ id, name, kind, keywords, image, alt,
+    //     hours: { mon: [{ meal, open: 'HH:MM', close: 'HH:MM' }], …, sun: [] } }] }
     const data = await fetchJSON('data/dining.json');
     locations = data.locations;
     if (data.lastVerified) {
