@@ -131,5 +131,4 @@ GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request
 
 ## Known TODOs before MVP submission
 
-- Set the real quick-link URLs in `index.html` (Jira PH-11)
 - Add photos of the three dining spots (no openly licensed ones exist) and of the real campus buildings and places on the map (named in Jira PH-6), with credits (Jira PH-26; see "Places without a photo yet")

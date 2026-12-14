@@ -627,6 +627,7 @@ async function initCampusMap() {
     if (typeof L === 'undefined') {
       document.getElementById('map').innerHTML =
         '<p class="p-3 mb-0">The map could not be loaded. The list of places still works.</p>';
+      document.getElementById('map').setAttribute('aria-label', 'Campus map (unavailable)');
     } else {
       initMap(data.center);
       addMarkers();
@@ -638,6 +639,7 @@ async function initCampusMap() {
     console.error('Could not load the campus map:', err);
     document.getElementById('map').innerHTML =
       '<p class="p-3 mb-0">The campus map could not be loaded. Please try again later.</p>';
+    document.getElementById('map').setAttribute('aria-label', 'Campus map (unavailable)');
     document.getElementById('placeList').innerHTML =
       '<li class="text-body-secondary">Places are unavailable right now.</li>';
   }

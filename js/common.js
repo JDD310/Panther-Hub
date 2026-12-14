@@ -213,10 +213,13 @@ function msUntilNextMinute(now = new Date()) {
  * @param {() => void} callback
  */
 function everyMinute(callback) {
-  /** Wait for the next minute (50 ms past it: a timer a hair early would show the old minute), run, repeat. */
+  /**
+   * Wait for the next minute (50 ms past it: a timer a hair early would show the old minute),
+   * then set up the next wait before running, so a callback that throws can't stop the refresh.
+   */
   const schedule = () => setTimeout(() => {
-    callback();
     schedule();
+    callback();
   }, msUntilNextMinute() + 50);
   schedule();
   // Back on the tab → refresh now: browsers slow down timers in hidden tabs, by up to a minute

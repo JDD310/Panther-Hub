@@ -378,7 +378,9 @@ async function openPage(cdp, origin, file, { reducedMotion = false, initScript =
     }
   };
 
-  // Change how later requests to an intercepted URL part are answered (see answerRequest)
+  // Change how later requests to an intercepted URL part are answered (see answerRequest).
+  // Only for parts given in `intercept` when the page opened: Fetch.enable pauses just those
+  // URLs, so a new part would never be caught
   page.route = (part, mode) => { routes.set(part, mode); };
   // Answer every held ('stall') request now, e.g. with a JSON value
   page.answerStalled = (mode) => Promise.all(stalled.splice(0).map((id) => answerRequest(id, mode)));
@@ -1952,9 +1954,15 @@ test('pages render in headless Chrome without errors', { skip, timeout: 360000 }
         assert.equal(await page.evaluate("typeof L"), 'undefined', 'Leaflet really did not load');
         assert.match(await page.evaluate("document.getElementById('map').textContent"), /map could not be loaded/i,
           'the map area says the map could not be loaded');
+        assert.equal(await page.evaluate("document.getElementById('map').getAttribute('aria-label')"), 'Campus map (unavailable)',
+          'its region name says the map is unavailable');
         await checkListWorks(page, 'Leaflet offline');
       }, { intercept: { 'unpkg.com/leaflet': 'fail' } });
 
+    // Every subtest shares the one Chrome profile, so localStorage carries over from check to check
+    // (only the tab, its intercepts and its fake clock are new each time). These run last, and
+    // "blocked" last of all, because they leave corrupt values behind; a check added after them
+    // should set or clear the keys it relies on, like clockAt() does for favorites.
     // Cleared, corrupt or blocked localStorage: every page opens without an error, treats it as
     // "nothing saved" (the theme follows the OS, light here), and saving works again afterwards
     for (const broken of BROKEN_STORAGE) {

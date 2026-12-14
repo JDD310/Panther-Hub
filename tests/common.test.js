@@ -483,3 +483,21 @@ test('msUntilNextMinute: the wait until the clock next shows :00 seconds', () =>
   assert.equal(msUntilNextMinute(atSec(FRI, 14, 0, 0, 0)), 60000, 'on the minute: wait a whole minute');
   assert.equal(msUntilNextMinute(atSec(SAT, 23, 59, 58)), 2000, 'across midnight');
 });
+
+test('everyMinute: the refresh keeps going after a callback throws', () => {
+  // A fake setTimeout: queue the timers so the test can fire them one at a time
+  const timers = [];
+  const page = loadBrowserScripts(['js/common.js'], { globals: { setTimeout: (fn, ms) => timers.push({ fn, ms }) } });
+  let calls = 0;
+  page('everyMinute')(() => {
+    calls += 1;
+    if (calls === 1) throw new Error('render failed (test)');
+  });
+  assert.equal(timers.length, 1, 'waits for the next minute');
+  assert.ok(timers[0].ms > 50 && timers[0].ms <= 60050, `waits until just past the next minute (${timers[0].ms} ms)`);
+  assert.throws(() => timers.shift().fn(), /render failed/, 'the first tick throws');
+  assert.equal(timers.length, 1, 'the next tick was set up anyway');
+  timers.shift().fn();
+  assert.equal(calls, 2, 'and it runs the callback again');
+  assert.equal(timers.length, 1, 'and keeps going');
+});
