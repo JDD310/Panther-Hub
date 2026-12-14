@@ -104,7 +104,7 @@ Every page, in light and dark mode:
 
 The smoke test checks the skip link, the focus ring, the 44px targets at phone and desktop widths, Enter/Space on pins, list buttons and Save spot, focus after Retry, and the reduced-motion map. `tests/pages.test.js` checks the headings, labels, icon-only buttons and new-tab links.
 
-Lighthouse (Accessibility) and WAVE scores: *to add (screenshots for the fair).*
+
 
 ## Tests
 
@@ -128,7 +128,3 @@ git config core.hooksPath .githooks
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request and push. When `main` changes and the tests pass, it redeploys the site to GitHub Pages.
-
-## Known TODOs before MVP submission
-
-- Add photos of the three dining spots (no openly licensed ones exist) and of the real campus buildings and places on the map (named in Jira PH-6), with credits (Jira PH-26; see "Places without a photo yet")
