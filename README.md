@@ -45,7 +45,7 @@ js/dashboard.js     clock, weather API, dining-now, saved spots
 js/dining.js        dining cards, countdowns, filters, weekly hours table
 js/map.js           Leaflet map, markers, list, detail panel, search + category filters
 data/dining.json    dining hours (semester hours from the 2025–26 Student Handbook; see lastVerified)
-data/locations.json map places (placeholder — verify before submitting)
+data/locations.json map places (real LaGrange College buildings and lots, checked against OpenStreetMap and the college's campus map)
 img/                logo + favicon (logo.svg), iOS home-screen icon, location photos
 docs/wireframes/    wireframe PDF
 tests/              unit, data, and page tests (Node's built-in test runner)
@@ -63,7 +63,7 @@ tests/browser/      headless-Chrome smoke test
 
 | File | Shows | Credit and license | Changes |
 | --- | --- | --- | --- |
-| `img/lewis-library.jpg` (map: Campus Library) | Corner entrance of the Frank & Laura Lewis Library, LaGrange College, with the building's name above the windows | "[LaGrange College Library](https://www.flickr.com/photos/25893203@N07/3589433572)" by McCain Library @ Erskine College and Seminary (Flickr: erskinelibrary), May 2009, licensed [CC BY-NC-ND 2.0](https://creativecommons.org/licenses/by-nc-nd/2.0/) | Scaled down from 771×1024 to 360×478 and re-compressed; metadata removed. Not cropped or edited. |
+| `img/lewis-library.jpg` (map: Frank & Laura Lewis Library) | Corner entrance of the Frank & Laura Lewis Library, LaGrange College, with the building's name above the windows | "[LaGrange College Library](https://www.flickr.com/photos/25893203@N07/3589433572)" by McCain Library @ Erskine College and Seminary (Flickr: erskinelibrary), May 2009, licensed [CC BY-NC-ND 2.0](https://creativecommons.org/licenses/by-nc-nd/2.0/) | Scaled down from 771×1024 to 360×478 and re-compressed; metadata removed. Not cropped or edited. |
 
 The NonCommercial (NC) term fits this site: a student project with no ads or sales. If Panther Hub ever became commercial, this photo would have to come out.
 
@@ -72,7 +72,7 @@ The NonCommercial (NC) term fits this site: a student project with no ads or sal
 No openly licensed photo was found for these, so they have none. Use your own photo, or ask the owner for permission and credit it above:
 
 - **Pitts Dining Hall, The Hill Grill & Bistro, Starbucks:** no openly licensed photos found (searched Wikimedia Commons, Openverse and Flickr). The dining site's [Pitts Dining Hall page](https://lagrange.mydininghub.com/LocationsAndMenus/PittsDiningHall) has a photo, but it is "© Aramark" with no reuse license, so using it needs Aramark's permission. The college's [Where to eat](https://lagrange.edu/ADMISSIONS/VISIT%20LAGRANGE/Where%20to%20eat.html) page is another place to ask.
-- **The other map places** (Main Academic Building, Science Building, Main Quad, Residence Hall, Athletic Complex, West Lot) are still placeholders (Jira PH-6). A photo can only be matched to them once they name real buildings.
+- **The other map places** (Smith Hall, Fuller E. Callaway Academic Building, Ida Callaway Hudson Lab Sciences Building, Lamar Dodd Art Center, Residential Quadrangle, J. K. Boatwright Hall, Candler Hall, Alfred Mariotti Gymnasium, Callaway Stadium, and the "Vernon Street Lot" and "West Lot", which are descriptive names, not official ones) are real LaGrange College places since Jira PH-6, but no one has searched for openly licensed photos of them yet.
 
 ### Adding a photo
 
@@ -130,5 +130,5 @@ GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request
 
 ## Known TODOs before MVP submission
 
-- Replace placeholder places and coordinates in `data/locations.json` (Jira PH-6)
-- Add photos of the three dining spots (no openly licensed ones exist) and of the map places once PH-6 names real buildings, with credits (Jira PH-26; see "Places without a photo yet")
+- Set the real quick-link URLs in `index.html` (Jira PH-11)
+- Add photos of the three dining spots (no openly licensed ones exist) and of the real campus buildings and places on the map (named in Jira PH-6), with credits (Jira PH-26; see "Places without a photo yet")
