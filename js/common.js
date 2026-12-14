@@ -22,9 +22,12 @@
  * Throws on network errors or non-2xx responses so callers can show an error state.
  * Note: fetch() of local files fails over file:// — use Live Server or `python3 -m http.server`.
  * @param {string} url - relative path (e.g. "data/dining.json") or full API URL
- * @returns {Promise<any>}
+ * @returns {Promise<any>} the parsed JSON body; each caller documents the shape it expects
  */
 async function fetchJSON(url) {
+  // API CALL: a plain GET with no options. Every source this app uses (the local data/*.json
+  // files, Open-Meteo) is free and keyless, so there are no headers or tokens; any query
+  // parameters are already part of `url`. Every fetch in the app goes through here.
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Request failed (${response.status}) for ${url}`);
@@ -40,6 +43,7 @@ async function fetchJSON(url) {
  * Read a JSON value from localStorage.
  * @param {string} key
  * @param {any} fallback - returned when the key is missing or unreadable
+ * @returns {any} the parsed value, or `fallback`
  */
 function loadJSON(key, fallback) {
   try {
@@ -67,6 +71,7 @@ function saveJSON(key, value) {
 
 /** Day keys in the same order as Date.getDay() (0 = Sunday). Matches dining.json. */
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+/** Full day names in the same order, for text like "Opens Monday at 11:00 AM". */
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
@@ -86,6 +91,7 @@ function formatCountdown(ms) {
 /**
  * Format a Date as a short clock time, e.g. "7:30 AM".
  * @param {Date} date
+ * @returns {string}
  */
 function formatTime(date) {
   return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -93,7 +99,8 @@ function formatTime(date) {
 
 /**
  * Format a "HH:MM" 24-hour string from the JSON as "7:30 AM".
- * @param {string} hhmm
+ * @param {string} hhmm - e.g. "07:30" or "17:30"
+ * @returns {string} e.g. "7:30 AM", "5:30 PM"
  */
 function formatHHMM(hhmm) {
   return formatTime(dateAt(new Date(), hhmm));
@@ -107,6 +114,7 @@ function formatHHMM(hhmm) {
  * Build a Date on the same calendar day as `base` at the given "HH:MM" time.
  * @param {Date} base
  * @param {string} hhmm - 24-hour time, e.g. "17:30"
+ * @returns {Date} a new Date (`base` is not changed)
  */
 function dateAt(base, hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
@@ -220,6 +228,7 @@ function everyMinute(callback) {
 /**
  * Build the HTML for an OPEN/CLOSED pill. Uses the word, not just a color.
  * @param {boolean} open
+ * @returns {string}
  */
 function statusPillHTML(open) {
   return open
@@ -229,7 +238,10 @@ function statusPillHTML(open) {
 
 /**
  * Escape text before inserting it with innerHTML (data comes from JSON files).
- * @param {string} str
+ * The browser does the escaping: text set as textContent comes back from innerHTML
+ * with &, < and > turned into entities.
+ * @param {string} str - null/undefined count as ''
+ * @returns {string}
  */
 function escapeHTML(str) {
   const div = document.createElement('div');
