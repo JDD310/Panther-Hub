@@ -13,6 +13,10 @@
 const CAMPUS = { lat: 33.0385, lng: -85.0431 };
 
 // Open-Meteo forecast endpoint: Fahrenheit, local timezone (required for daily values), 5 days
+//   latitude/longitude - where to forecast (CAMPUS)
+//   current            - values for right now: temperature and WMO weather code
+//   daily              - one value per day: high, low, and weather code
+//   temperature_unit, timezone, forecast_days - °F, days split at local midnight, 5 days
 const WEATHER_URL =
   'https://api.open-meteo.com/v1/forecast' +
   `?latitude=${CAMPUS.lat}&longitude=${CAMPUS.lng}` +
@@ -56,6 +60,7 @@ const WEATHER_CODES = {
 /**
  * Look up a weather code, falling back to a generic label for unknown codes.
  * @param {number} code
+ * @returns {{label: string, icon: string}}
  */
 function describeWeather(code) {
   return WEATHER_CODES[code] || { label: 'Weather', icon: 'bi-cloud' };
@@ -66,6 +71,7 @@ function describeWeather(code) {
 /**
  * Pick a greeting for the hour of day.
  * @param {number} hour - 0–23
+ * @returns {string}
  */
 function greetingFor(hour) {
   if (hour < 12) return 'Good morning, Panther';
@@ -167,6 +173,10 @@ function renderWeather(data) {
 async function loadWeather() {
   showWeatherLoading();
   try {
+    // GET WEATHER_URL (query parameters explained above it). Response shape (fields used):
+    //   { current: { temperature_2m: 71.3, weather_code: 2 },
+    //     daily: { time: ['2026-12-13', …], temperature_2m_max: [...], temperature_2m_min: [...],
+    //              weather_code: [...] } }   ← the daily arrays are parallel, one entry per day
     const data = await fetchJSON(WEATHER_URL);
     renderWeather(data);
   } catch (err) {
@@ -177,6 +187,7 @@ async function loadWeather() {
 
 /* ---------- ③ Dining right now ---------- */
 
+// The "locations" array from dining.json, kept so the minute timer can re-render without re-fetching
 let diningLocations = [];
 
 /** Render one row per dining location with its status pill and next change. */
@@ -200,6 +211,8 @@ function renderDiningNow() {
 /** Load dining.json, render, and refresh the status lines once a minute. */
 async function loadDiningNow() {
   try {
+    // GET data/dining.json (local file, no parameters). Shape:
+    //   { lastVerified, locations: [{ id, name, kind, hours: { mon: [{ meal, open: 'HH:MM', close: 'HH:MM' }], … } }] }
     const data = await fetchJSON('data/dining.json');
     diningLocations = data.locations;
     renderDiningNow();
@@ -284,6 +297,8 @@ async function loadSavedSpots() {
     return;
   }
   try {
+    // GET data/locations.json (local file, no parameters). Shape (fields used here):
+    //   { places: [{ id, name, category, … }] } — the same file the Campus Map loads
     const data = await fetchJSON('data/locations.json');
     renderSavedSpots(savedSpotPlaces(ids, data.places));
   } catch (err) {

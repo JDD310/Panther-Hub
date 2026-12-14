@@ -14,7 +14,7 @@ let map;                     // the Leaflet map instance
 let markerLayer;             // layer group holding only the pins that pass the filters
 let places = null;           // entries from data/locations.json; null until loaded (or if loading failed)
 const markers = {};          // place id → Leaflet marker, so the list can open the right pin
-let selectedId = null;
+let selectedId = null;       // id of the place shown in the detail panel, or null when none is selected
 let detailDefaults = null;   // the detail panel's starting text, so clearDetail() can put it back
 let pendingFit = null;       // places the next fit should show; the latest request wins
 let fitFrame = 0;            // requestAnimationFrame id of a scheduled runPendingFit(), 0 if none
@@ -23,6 +23,7 @@ let fitFrame = 0;            // requestAnimationFrame id of a scheduled runPendi
  * The number shown on a place's pin and list button. Based on its position in
  * locations.json (not in the filtered list), so pin "7" and result "7" always match.
  * @param {string} id
+ * @returns {number} 1-based position in locations.json
  */
 function pinNumber(id) {
   return places.findIndex((p) => p.id === id) + 1;
@@ -37,6 +38,7 @@ function pinNumber(id) {
  * title (the place name), the same name its list button has.
  * @param {number} n - number shown in the pin (matches the list)
  * @param {boolean} active - filled style for the selected place
+ * @returns {L.DivIcon}
  */
 function pinIcon(n, active) {
   return L.divIcon({
@@ -59,6 +61,8 @@ function initMap(center) {
   const still = prefersReducedMotion();
   map = L.map('map', { zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still })
     .setView([center.lat, center.lng], 16);
+  // Tile URL template: Leaflet requests one 256 px PNG per visible square, filling in
+  // {z} = zoom level and {x}/{y} = the tile's column/row at that zoom. Each response is an image.
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -101,6 +105,7 @@ function animateMap() {
  * already had). A flag set on zoomanim would be set after that zoomend and stay
  * stuck, so ask the pane instead. flyTo moves frame by frame without this class,
  * so it never holds a fit back; a fit during a flyTo simply stops it.
+ * @returns {boolean}
  */
 function zoomAnimating() {
   return map.getPane('mapPane').classList.contains('leaflet-zoom-anim');
@@ -449,6 +454,7 @@ let renderedKey = null;
  * Quadrangle and Candler Hall (its area is on the quad), "coffee" finds Starbucks.
  * @param {object} place
  * @param {string} query - already trimmed + lowercased
+ * @returns {boolean} true for an empty query
  */
 function matchesSearch(place, query) {
   if (!query) return true;
@@ -470,7 +476,10 @@ function filterPlaces(list, query, category) {
     (category === 'All' || place.category === category) && matchesSearch(place, q));
 }
 
-/** The category of the pressed chip ('All' if somehow none is pressed). */
+/**
+ * The category of the pressed chip ('All' if somehow none is pressed).
+ * @returns {string}
+ */
 function selectedCategory() {
   const pressed = document.querySelector('#categoryChips .chip[aria-pressed="true"]');
   return pressed ? pressed.dataset.category : 'All';
@@ -514,6 +523,8 @@ function applyFilters({ announce = true } = {}) {
   // Typing that doesn't change the set (e.g. "lib" → "libr") skips the re-render and the re-zoom
   if (key !== renderedKey) {
     if (selectedId && !visible.has(selectedId)) clearDetail();
+    // Marker sync: every marker exists from addMarkers(); here each one is added to or removed
+    // from markerLayer so the pins show exactly the places in the list.
     // Removing a marker also closes its popup
     places.forEach((place) => {
       if (visible.has(place.id)) markerLayer.addLayer(markers[place.id]);
@@ -606,6 +617,9 @@ async function initCampusMap() {
   initFilters();
   initSaveSpot();
   try {
+    // GET data/locations.json (local file, no parameters). Shape:
+    //   { center: { lat, lng }, places: [{ id, name, category, area, description, lat, lng,
+    //     image?, alt?, width?, height?, credit?: { author, title?, url?, license?, licenseUrl? } }] }
     const data = await fetchJSON('data/locations.json');
     places = data.places;
     initMap(data.center);
