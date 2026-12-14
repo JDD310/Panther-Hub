@@ -264,11 +264,4 @@ To run the fast tests on your staged changes before every commit, turn on the pr
 git config core.hooksPath .githooks
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request and push. When `main` changes and the tests pass, it redeploys the site to GitHub Pages (see [Deploy to GitHub Pages](#deploy-to-github-pages)).
-
-## Known TODOs
-
-- Add photos of the three dining spots (no openly licensed ones exist) and of the real campus buildings and places on the map (named in Jira PH-6), with credits (Jira PH-26; see "Places without a photo yet").
-- Run Lighthouse (and WAVE) and fill in the [scores](#lighthouse-scores).
-- Confirm the Fuller E. Callaway Academic Building on site: the base map labels that building "Samuel C Dobbs Hall", so its identification rests on the college's maps alone (see the `note` in `data/locations.json`).
-- Check the dining hours with Dining Services: they come from the 2025–26 handbook, the newest one published.
+GitHub Actions (`.github/workflows/ci.yml`) runs every test on each pull request and push. When `main` changes and the tests pass, it redeploys the site to GitHub Pages.
